@@ -24,9 +24,21 @@ senkron oturumu kapalı. Gerçek telefonda denenmeyenler en sonda.
 - **Yedekten dönüş**: aday kopyada bütünlük denetimi, sonra yer değiştirme; yarıda kesilirse açılışta
   toparlanır (`dbSwap.ts`). Değişim sürerken `getDb()` bekler. Bulutta daha yeni silme kaydı varsa geri
   yüklenen satır yine silinir → "Silinenler de dönsün" seçeneği satırları yeniden damgalar.
-- **Su terazisi kullanıcıya bağlı değil** (ortak `engine.ts`). Mobil, sahibi `resonance.syncOwner`
-  anahtarında tutar ve hesap ya da proje değişince ilk senkron yönünü yeniden sorar (`syncControl.ts`).
+- **Su terazisinin sahibini motor tutar** (`sync.owner`, masaüstü `eab68a4`+). `resonance.syncOwner` yalnız
+  geçiş önlemi: motor, sahibi yazılmamış eski veriyi o an girilen hesaba ait sayar (`syncControl.ts`).
 - **`syncNow` hata fırlatmaz.** Sonuç `syncOutcome()` ile okunur.
+
+## Masaüstü çekirdeği
+- **Klasörden değil commit'ten eşitle:** `gen-migrations.py --ref <commit>`, sonra `sync-core.py --ref <commit>`.
+  Klasörden okumak, masaüstünde o an yarım duran işi de alırdı.
+- **Uzaktan oyda `payload` düz parça kimliğidir.** Masaüstü onu çalan parçanın kimliğiyle karşılaştırır;
+  JSON gönderilirse her oy sessizce yok sayılır (`remoteControl.ts`).
+- **`recordPlay`'e kaynağı ver:** liste kimliği, `{ isRec, seedArtist }` ve bağlam. Akıllı liste `smart:<id>`,
+  sanatçı `artist:<ad>` adıyla çalınmalı; yoksa kendi listeni dinlemek genel zevke sayılır
+  (kural: `tasteCore.ts` → `playWeight`).
+- **Liste tarzı `playlists.style_json`'dadır**; yalnız `savePlaylistStyle` ile değiştir. Eski yerel tarzlar ilk
+  başarılı senkrondan sonra, bulutta tarz yoksa bir kez taşınır (`playlistStyleSync.ts`).
+- **Söz köprüsü ağ hatasında fırlatmalı.** Boş dönerse ortak `lyrics.ts` "söz yok" diye 30 gün saklar.
 
 ## Arayüz
 - **Uzun listede satır yüksekliği sabit** (`listLayout.ts`): `TrackRow`'a satır eklenirse yükseklik hesabı da
