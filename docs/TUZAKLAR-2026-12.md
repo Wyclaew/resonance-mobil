@@ -38,6 +38,8 @@ senkron oturumu kapalı. Gerçek telefonda denenmeyenler en sonda.
   (kural: `tasteCore.ts` → `playWeight`).
 - **Liste tarzı `playlists.style_json`'dadır**; yalnız `savePlaylistStyle` ile değiştir. Eski yerel tarzlar ilk
   başarılı senkrondan sonra, bulutta tarz yoksa bir kez taşınır (`playlistStyleSync.ts`).
+- **Masaüstü `i18n.ts`'ten anahtar silebilir;** `tsc` yakalar. Telefonda hâlâ gösterilen metni `i18n.mobile.ts`'e
+  `m.` önekiyle taşı, kopyayı düzenleme.
 - **Söz köprüsü ağ hatasında fırlatmalı.** Boş dönerse ortak `lyrics.ts` "söz yok" diye 30 gün saklar.
 
 ## Arayüz

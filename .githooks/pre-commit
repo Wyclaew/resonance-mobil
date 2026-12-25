@@ -1,7 +1,10 @@
 #!/bin/sh
 # Kurulum: `npm install` (mobile/) core.hooksPath'i bu klasöre ayarlar.
 # Acil durumda atlamak: git commit --no-verify
-cd "$(git rev-parse --show-toplevel)/mobile" || exit 1
-git diff --cached --quiet -- . ../scripts && exit 0
+# Yollar kökten verilir: bağlı çalışma kopyasında git, hook'a GIT_DIR geçirir ve
+# alt klasörden `../scripts` "depo dışı" sayılır.
+cd "$(git rev-parse --show-toplevel)" || exit 1
+git diff --cached --quiet -- mobile scripts && exit 0
+cd mobile || exit 1
 [ -d node_modules ] || { echo "pre-commit: mobile/node_modules yok, denetim atlandı"; exit 0; }
 exec npm run --silent check
