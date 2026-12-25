@@ -5,7 +5,7 @@ import { create } from "zustand";
  * playlist dinlerken genel zevk profili çalışmasın, her listenin ayrı profili olsun.
  * Spor listemde yalnız phonk/metal gelsin ama genel zevkim bozulmasın."
  *
- * Her liste için (cihaza özel, localStorage → AsyncStorage):
+ * Her liste için (yerel kopya: localStorage → AsyncStorage):
  *  - `filters`  : Keşfet'teki ruh hali/tür filtreleri (lib/filters.ts kimlikleri)
  *  - `styles`   : serbest tarzlar ("phonk", "drift phonk"…) — paylaşılan filtre
  *                 listesinde olmayan türler için (YT Music'te o adla liste aranır)
@@ -16,8 +16,8 @@ import { create } from "zustand";
  *  - `artists`  : bu listede öğrenilen sanatçı puanları (sonuna kadar dinlenen öneri +,
  *                 hemen geçilen −). Liste radyosunun tohum/aday seçimini yönlendirir.
  *
- * ⚠️ Senkronlanmaz (masaüstünde karşılığı yok). Masaüstüne taşınırsa `playlists`
- * tablosuna sütun ya da senkronlu ayar anahtarı gerekir — docs/MASAUSTU-NOTLARI.md.
+ * ⚠️ `filters`, `styles` ve `isolate` SENKRONLANIR (`playlists.style_json`): bu üçünü
+ * yalnız `playlistStyleSync.ts` → `savePlaylistStyle` ile değiştir. Diğerleri cihaza özel.
  */
 export interface PlaylistProfile {
   filters: string[];

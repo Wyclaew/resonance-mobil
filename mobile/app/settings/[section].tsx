@@ -11,6 +11,7 @@ import { Button, Divider, EmptyState, Eyebrow, Row, Section, Segmented, Toggle, 
 import { blockedArtists, loadBlockedArtists, unblockArtist } from "../../src/lib/blocked";
 import { exportJson, importJsonFile, listBackups, backupDb, restoreBackup, type BackupInfo } from "../../src/lib/dbBackup";
 import { getDeviceId } from "../../src/lib/device";
+import { loadPlaylistStyles } from "../../src/lib/playlistStyleSync";
 import { sendReport } from "../../src/lib/bugReport";
 import { diagnosticsReport, runDiagnostics, type DiagStep } from "../../src/lib/diagnose";
 import { cacheUsage, clearTempCache, type CacheUsage } from "../../src/lib/downloads";
@@ -388,6 +389,7 @@ function Data() {
       // Geri yüklenen veriyle ekranları yeniden kur.
       await Promise.all([usePlaylistStore.getState().refresh(), useDownloadStore.getState().refresh()]);
       await useSettingsStore.getState().load();
+      await loadPlaylistStyles();
       usePlayerStore.getState().restore();
       setBackups(listBackups());
       show(t("m.settings.restoreDone"), "success");

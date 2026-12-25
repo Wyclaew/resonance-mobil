@@ -25,7 +25,7 @@ export function Lyrics({ track, positionMs, large }: { track: Track; positionMs:
     setState("loading");
     setSynced(null);
     setPlain(null);
-    void fetchLyrics(track.artist, track.title, track.durationMs)
+    void fetchLyrics(track.id, track.artist, track.title, track.durationMs)
       .then((res) => {
         if (!alive) return;
         setSynced(res.synced);

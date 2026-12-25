@@ -1,8 +1,8 @@
 import * as DocumentPicker from "expo-document-picker";
-import { File } from "expo-file-system";
 import { useEffect, useState } from "react";
 import { Alert, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 
+import { AvatarShrink } from "../src/components/AvatarShrink";
 import { Icon } from "../src/components/Icon";
 import { useBottomSpace } from "../src/components/MiniPlayer";
 import { Artwork, Button, Card, Eyebrow, Row, Segmented, TopBar } from "../src/components/ui";
@@ -38,6 +38,7 @@ export default function Account() {
   const lang = useLang();
   const bottom = useBottomSpace(false);
   const avatar = useSettingsStore((s) => s.avatarDataUrl);
+  const [picked, setPicked] = useState<string | null>(null);
   const [sync, setSync] = useState<SyncState>(getSyncState());
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [needsFirst, setNeedsFirst] = useState(false);
@@ -144,14 +145,13 @@ export default function Account() {
   async function pickAvatar() {
     const res = await DocumentPicker.getDocumentAsync({ type: "image/*", copyToCacheDirectory: true });
     if (res.canceled || !res.assets?.length) return;
-    const asset = res.assets[0];
-    // Masaüstüyle aynı sınır: ayar satırında data URI olarak duruyor.
-    if ((asset.size ?? 0) > 512 * 1024) {
-      useToastStore.getState().show(t("profile.avatarTooBig"), "error");
-      return;
-    }
-    const b64 = await new File(asset.uri).base64();
-    await useSettingsStore.getState().update("avatarDataUrl", `data:${asset.mimeType ?? "image/jpeg"};base64,${b64}`);
+    setPicked(res.assets[0].uri);
+  }
+
+  function saveAvatar(dataUrl: string | null) {
+    setPicked(null);
+    if (dataUrl) void useSettingsStore.getState().update("avatarDataUrl", dataUrl);
+    else useToastStore.getState().show(t("m.account.avatarFailed"), "error");
   }
 
   const statusLabel =
@@ -166,6 +166,7 @@ export default function Account() {
   return (
     <View className="bg-bg flex-1">
       <TopBar title={t("profile.account")} />
+      {picked ? <AvatarShrink key={picked} uri={picked} onDone={saveAvatar} /> : null}
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: bottom }}>
         {/* Profil */}
         <View className="flex-row items-center px-5 pb-5 pt-2">

@@ -293,6 +293,30 @@ ALTER TABLE playlists ADD COLUMN folder TEXT;
 ALTER TABLE play_history ADD COLUMN context TEXT;
 `,
   },
+  {
+    version: 11,
+    description: "playlist_profiles",
+    sql: `
+            ALTER TABLE playlists ADD COLUMN style_json TEXT;
+            ALTER TABLE play_history ADD COLUMN playlist_id TEXT;
+
+`,
+  },
+  {
+    version: 12,
+    description: "lyrics_cache_and_played_index",
+    sql: `
+            CREATE TABLE IF NOT EXISTS lyrics_cache (
+                track_id   TEXT PRIMARY KEY,
+                synced     TEXT,
+                plain      TEXT,
+                lyrics_ms  INTEGER NOT NULL DEFAULT 0,
+                fetched_at INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_hist_played ON play_history(played_at);
+
+`,
+  },
 ];
 
-export const LATEST_VERSION = 10;
+export const LATEST_VERSION = 12;

@@ -5,7 +5,8 @@ import { create } from "zustand";
 import { DISCOVERY_FILTERS } from "../lib/filters";
 import { hapticSuccess } from "../lib/haptics";
 import { useT } from "../lib/i18n.mobile";
-import { getProfile, updateProfile } from "../lib/playlistProfile";
+import { getProfile } from "../lib/playlistProfile";
+import { savePlaylistStyle } from "../lib/playlistStyleSync";
 import { usePlayerStore } from "../store/usePlayerStore";
 import { useToastStore } from "../store/useToastStore";
 import { useColors } from "../theme";
@@ -78,7 +79,9 @@ export function PlaylistStyleSheet() {
   function save() {
     if (!playlist) return;
     const id = playlist.id;
-    updateProfile(id, { filters, styles, isolate, artists, everyN, ...(clearBlocked ? { blockedCores: [] } : {}) });
+    void savePlaylistStyle(id, { filters, styles, isolate, artists, everyN, ...(clearBlocked ? { blockedCores: [] } : {}) }).catch(
+      (e) => console.warn("[liste tarzı] senkron sütununa yazılamadı:", e)
+    );
     hapticSuccess();
     // Bu liste şu an önerili çalıyorsa sıradaki öneriler yeni tarzla hemen yenilensin.
     const live = usePlayerStore.getState().restylePlaylist(id);

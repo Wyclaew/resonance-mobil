@@ -271,7 +271,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       isolated || (st.radioActive && st.radioPlaylistId === DISCOVERY_ID && st.discoveryFilters.length > 0)
         ? "filter"
         : null;
-    void recordPlay(cur, positionMs, context).catch((e) => console.warn("[geçmiş] yazılamadı:", e));
+    void recordPlay(cur, positionMs, context, listId).catch((e) => console.warn("[geçmiş] yazılamadı:", e));
     if (listId && durationMs > 0) noteListInListen(listId, cur.artist, positionMs / durationMs, reason === "next");
 
     // ⭐ OTURUM MODU: bu tarzı ne kadar dinledin? (lib/mood.ts) — yalıtılmış liste

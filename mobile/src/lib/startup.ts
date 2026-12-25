@@ -21,6 +21,7 @@ import { useUpdate } from "../store/useUpdate";
 import type { PlaylistTrack, Track } from "../types";
 import * as pl from "./playlists";
 import { offlineListIds } from "./playlistProfile";
+import { installStyleMigration, loadPlaylistStyles } from "./playlistStyleSync";
 
 /**
  * Açılıştan SONRA arka planda koşan işler (masaüstü App.tsx açılış bloğunun
@@ -39,11 +40,18 @@ export function runStartupTasks(): void {
   void usePlaylistStore.getState().refresh();
   void useDownloadStore.getState().refresh();
   void useCovers.getState().refresh();
+  const loadStyles = () =>
+    void loadPlaylistStyles().catch((e) => console.warn("[liste tarzı] yüklenemedi:", e));
+  loadStyles();
+  installStyleMigration();
   // Başka cihazdan liste geldiyse kütüphane tazelensin; senkron yeni yer tutucu
   // açmış olabilir → kısa bir gecikmeyle onarım turu (Wi-Fi'da, turda sınırlı).
   let repairTimer: ReturnType<typeof setTimeout> | null = null;
   onRemoteApplied(() => {
     void usePlaylistStore.getState().refresh();
+    // Başka cihazda değişen liste tarzı ve ayarlar (tema, dil, profil fotoğrafı) hemen görünsün.
+    loadStyles();
+    void useSettingsStore.getState().load();
     if (repairTimer) clearTimeout(repairTimer);
     repairTimer = setTimeout(() => void repairPlaceholderTracks(), 8000);
   });

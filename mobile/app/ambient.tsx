@@ -43,7 +43,7 @@ export default function Ambient() {
     if (!current) return;
     let alive = true;
     setLines(null);
-    void fetchLyrics(current.artist, current.title, current.durationMs)
+    void fetchLyrics(current.id, current.artist, current.title, current.durationMs)
       .then((res) => alive && setLines(res.synced))
       .catch(() => undefined);
     return () => {

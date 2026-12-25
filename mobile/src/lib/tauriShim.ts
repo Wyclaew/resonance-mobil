@@ -8,6 +8,7 @@
 import * as Extractor from "../../modules/resonance-extractor";
 import type { Track } from "../types";
 import { Directory, File, Paths } from "expo-file-system";
+import { cleanTitle, pickLyrics, type LrclibItem, type RawLyrics } from "./lyricsPick";
 
 type Args = Record<string, unknown>;
 
@@ -56,95 +57,69 @@ async function musicGenrePool(args: Args): Promise<Track[]> {
 }
 
 /**
- * Şarkı sözü — masaüstünde Rust `get_lyrics` komutu lrclib.net'e gidiyordu;
- * mobilde aynı iş saf `fetch` ile yapılır (native gerekmiyor).
+ * Şarkı sözü — masaüstünde Rust `get_lyrics` komutu lrclib.net'e gidiyordu; mobilde aynı iş
+ * saf `fetch` ile yapılır (native gerekmiyor). Önbellek ortak `lyrics.ts`'te (`lyrics_cache`).
+ *
+ * ⚠️ Ağ hatası ve 5xx FIRLATILIR: boş dönülürse `lyrics.ts` "söz yok" diye 30 gün saklar.
  */
-/** Aynı şarkının sözü oturumda bir kez istenir (oynatıcı, ambiyans, sözler aynı veriyi ister). */
-const lyricsMemo = new Map<string, { synced: string | null; plain: string | null }>();
+const LYRICS_TIMEOUT_MS = 8000;
+const LYRICS_RETRY_MS = 1200;
 
-async function getLyrics(args: Args): Promise<{ synced: string | null; plain: string | null }> {
+async function getLyrics(args: Args): Promise<RawLyrics> {
   const artist = String(args.artist ?? "");
-  const title = cleanTitle(String(args.title ?? ""));
-  const key = `${artist.toLowerCase()}|${title.toLowerCase()}`;
-  const memo = lyricsMemo.get(key) ?? readLyricsFile(key);
-  if (memo) {
-    lyricsMemo.set(key, memo);
-    return memo;
+  const title = String(args.title ?? "");
+  const query = new URLSearchParams({ track_name: cleanTitle(title, artist), artist_name: artist });
+  const url = `https://lrclib.net/api/search?${query.toString()}`;
+  try {
+    // lrclib ara ara 5xx veriyor (ölçüldü: 520) — bir kez kısa beklemeyle yeniden dene.
+    const items = await searchLrclib(url).catch(async () => {
+      await new Promise((r) => setTimeout(r, LYRICS_RETRY_MS));
+      return searchLrclib(url);
+    });
+    return pickLyrics(items, Number(args.durationMs ?? 0));
+  } catch (e) {
+    const old = readOldLyricsFile(artist, title);
+    if (old) return old;
+    throw e;
   }
-  const url =
-    "https://lrclib.net/api/search?" +
-    new URLSearchParams({ track_name: title, artist_name: artist }).toString();
-  const headers = { "user-agent": "Resonance (personal music player)" };
-  let res = await fetch(url, { headers }).catch(() => null);
-  // lrclib ara ara 5xx veriyor (ölçüldü: 520) — bir kez kısa beklemeyle yeniden dene.
-  if (!res || res.status >= 500) {
-    await new Promise((r) => setTimeout(r, 1200));
-    res = await fetch(url, { headers }).catch(() => null);
+}
+
+async function searchLrclib(url: string): Promise<LrclibItem[]> {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), LYRICS_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, {
+      headers: { "user-agent": "Resonance (personal music player)" },
+      signal: abort.signal,
+    });
+    if (!res.ok) throw new Error(`lrclib HTTP ${res.status}`);
+    const items = (await res.json()) as unknown;
+    return Array.isArray(items) ? (items as LrclibItem[]) : [];
+  } finally {
+    clearTimeout(timer);
   }
-  if (!res || !res.ok) return { synced: null, plain: null };
-  const items = (await res.json()) as { syncedLyrics?: string; plainLyrics?: string }[];
-  let synced: string | null = null;
-  let plain: string | null = null;
-  for (const item of Array.isArray(items) ? items : []) {
-    if (!synced && item.syncedLyrics?.trim()) synced = item.syncedLyrics;
-    if (!plain && item.plainLyrics?.trim()) plain = item.plainLyrics;
-    if (synced && plain) break;
-  }
-  const result = { synced, plain };
-  lyricsMemo.set(key, result);
-  // Yalnız BULUNAN sözler diske: "yok" sonucu kalıcı olursa lrclib sonradan eklese de görünmezdi.
-  if (synced || plain) writeLyricsFile(key, result);
-  return result;
 }
 
 /**
- * Söz önbelleği diske (kalıcı): lrclib ara ara 5xx veriyor, indirilen şarkının sözü de
- * çevrimdışı açılsın. Anahtar → dosya adı küçük bir hash (sanatçı|başlık).
+ * v1.0.6'ya kadar sözler dosyada saklanıyordu (`lyrics/<hash>.json`). Yalnız OKUNUR: çevrimdışı
+ * açılan eski sözler kaybolmasın; bulunan `lyrics_cache` tablosuna geçer.
  */
-type LyricsResult = { synced: string | null; plain: string | null };
-
-function lyricsFile(key: string): File {
-  let h = 5381;
-  for (let i = 0; i < key.length; i++) h = ((h << 5) + h + key.charCodeAt(i)) >>> 0;
-  return new File(new Directory(Paths.document, "lyrics"), `${h.toString(36)}.json`);
-}
-
-function readLyricsFile(key: string): LyricsResult | null {
+function readOldLyricsFile(artist: string, title: string): RawLyrics | null {
   try {
-    const f = lyricsFile(key);
+    const key = `${artist.toLowerCase()}|${oldCleanTitle(title).toLowerCase()}`;
+    let h = 5381;
+    for (let i = 0; i < key.length; i++) h = ((h << 5) + h + key.charCodeAt(i)) >>> 0;
+    const f = new File(new Directory(Paths.document, "lyrics"), `${h.toString(36)}.json`);
     if (!f.exists) return null;
-    const saved = JSON.parse(f.textSync()) as LyricsResult & { key?: string };
-    return saved.key === key ? { synced: saved.synced, plain: saved.plain } : null;
+    const saved = JSON.parse(f.textSync()) as { key?: string; synced: string | null; plain: string | null };
+    return saved.key === key ? { synced: saved.synced, plain: saved.plain, lyrics_ms: 0 } : null;
   } catch {
     return null;
   }
 }
 
-function writeLyricsFile(key: string, result: LyricsResult): void {
-  try {
-    const dir = new Directory(Paths.document, "lyrics");
-    if (!dir.exists) dir.create({ intermediates: true });
-    const f = lyricsFile(key);
-    if (!f.exists) f.create();
-    f.write(JSON.stringify({ key, ...result }));
-  } catch (e) {
-    console.warn("[sözler] önbelleğe yazılamadı:", e);
-  }
-}
-
-/** Rust `clean_title` ile aynı: parantez içi + "feat" kuyruğu atılır. */
-function cleanTitle(title: string): string {
-  let t = title.replace(/\([^)]*\)/g, "").replace(/\[[^\]]*\]/g, "");
-  const lower = t.toLowerCase();
-  for (const marker of [" feat.", " feat ", " ft.", " ft ", " featuring "]) {
-    const at = lower.indexOf(marker);
-    if (at > 0) {
-      t = t.slice(0, at);
-      break;
-    }
-  }
-  return t.trim();
-}
+/** Eski dosya adlarının üretildiği başlık temizliği ("Sanatçı - Şarkı" ayrılmıyordu). */
+const oldCleanTitle = (title: string): string => cleanTitle(title, "");
 
 /**
  * Ses yüksekliği — masaüstünde ffmpeg dosyayı ölçüyor; mobilde YouTube'un kendi
