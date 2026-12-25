@@ -1,5 +1,4 @@
 import { Image } from "expo-image";
-import { usePlaylistStyleSheet } from "../src/components/PlaylistStyleSheet";
 import { isRealPlaylist } from "../src/lib/playlistRadio";
 import { router, useIsFocused } from "expo-router";
 import { useEffect, useState } from "react";
@@ -7,9 +6,8 @@ import { Pressable, ScrollView, Text, View, useWindowDimensions } from "react-na
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useSleepTimer } from "../src/audio/sleepTimer";
-import { ArtistActions } from "../src/components/ArtistActions";
 import { BarMark } from "../src/components/BarMark";
-import { DevicePicker } from "../src/components/DevicePicker";
+import { DeviceSheet, useRemoteQueues } from "../src/components/DevicePicker";
 import { Icon } from "../src/components/Icon";
 import { KarmaControl } from "../src/components/KarmaControl";
 import { Lyrics } from "../src/components/Lyrics";
@@ -17,12 +15,13 @@ import { Seekbar } from "../src/components/Seekbar";
 import { SleepSheet } from "../src/components/SleepSheet";
 import { TrackRow } from "../src/components/TrackRow";
 import { useTrackSheet } from "../src/components/TrackSheet";
-import { Artwork, Chip, EmptyState, Eyebrow, IconButton } from "../src/components/ui";
+import { Artwork, EmptyState, Eyebrow, IconButton } from "../src/components/ui";
 import { hapticTap } from "../src/lib/haptics";
 import { useLang, useT } from "../src/lib/i18n.mobile";
 import { reasonText } from "../src/lib/recommender";
 import { bestThumb } from "../src/lib/thumbs";
 import { useDownloadStore } from "../src/store/useDownloadStore";
+import { useOverlay } from "../src/store/useOverlay";
 import { usePlayback } from "../src/store/usePlayback";
 import { DISCOVERY_ID, usePlayerStore } from "../src/store/usePlayerStore";
 import { usePlaylistStore } from "../src/store/usePlaylistStore";
@@ -49,18 +48,14 @@ export default function Player() {
   const shuffleMode = usePlayerStore((s) => s.shuffleMode);
   const repeat = usePlayerStore((s) => s.repeat);
   const radioPlaylistId = usePlayerStore((s) => s.radioPlaylistId);
-  const radioActive = usePlayerStore((s) => s.radioActive);
-  const radioListName = usePlaylistStore((s) => s.playlists.find((p) => p.id === radioPlaylistId)?.name);
-  const discovering = usePlayerStore((s) => s.discovering);
-  const locked = usePlayerStore((s) => s.lockedSeedArtist);
   const playing = usePlayback((s) => s.playing);
   const buffering = usePlayback((s) => s.buffering);
   const sleep = useSleepTimer();
   const [showLyrics, setShowLyrics] = useState(false);
   const [sleepOpen, setSleepOpen] = useState(false);
   const [addedTo, setAddedTo] = useState<string | null>(null);
-  const downloaded = useDownloadStore((s) => (current ? s.downloaded.has(current.id) : false));
-  const job = useDownloadStore((s) => (current ? s.jobs[current.id] : undefined));
+  const [devicesOpen, setDevicesOpen] = useState(false);
+  const { rows: remoteRows } = useRemoteQueues();
   const playlistName = usePlaylistStore((s) => s.playlists.find((p) => p.id === current?.playlistId)?.name);
   const touched = useIdleAmbient();
 
@@ -96,16 +91,20 @@ export default function Player() {
           : t("m.tab.search");
   const upNext = queue.slice(index + 1, index + 4);
   const busy = loading || buffering;
-  const dlLabel = downloaded
-    ? t("m.player.downloaded")
-    : job?.status === "running"
-      ? `${Math.round(job.progress * 100)}%`
-      : t("player.download");
-  const sleepLabel = sleep.endsAt
-    ? t("sleep.remaining", { n: Math.max(1, Math.ceil((sleep.endsAt - Date.now()) / 60_000)) })
-    : sleep.afterTrack
-      ? t("m.sleep.afterTrackShort")
-      : t("m.player.sleep");
+  const sleeping = !!sleep.endsAt || sleep.afterTrack;
+
+  function openMenu(tab: "player" | "song") {
+    if (!current) return;
+    useTrackSheet.getState().open(current, {
+      tab,
+      player: {
+        lyricsOn: showLyrics,
+        toggleLyrics: () => setShowLyrics((v) => !v),
+        openSleep: () => setSleepOpen(true),
+        openDevices: () => setDevicesOpen(true),
+      },
+    });
+  }
 
   return (
     <View className="bg-bg flex-1" onTouchStart={touched}>
@@ -134,7 +133,16 @@ export default function Player() {
               {context}
             </Text>
           </View>
-          <IconButton name="more" label={t("trackDetail.open")} onPress={() => useTrackSheet.getState().open(current, { queueUid: undefined })} />
+          <View>
+            <IconButton
+              name="more"
+              label={t(sleeping ? "m.player.menuSleepOn" : "m.player.menu")}
+              onPress={() => openMenu("player")}
+            />
+            {sleeping ? (
+              <View pointerEvents="none" className="bg-accent absolute right-1.5 top-1.5 h-2 w-2 rounded-full" />
+            ) : null}
+          </View>
         </View>
 
         <View className="items-center px-6 pt-4">
@@ -239,61 +247,11 @@ export default function Player() {
           </View>
         </View>
 
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: 8, paddingHorizontal: 24, paddingTop: 22 }}
-        >
-          <Chip icon="lyrics" label={t("player.lyrics")} active={showLyrics} onPress={() => setShowLyrics((v) => !v)} />
-          <Chip icon="listMusic" label={`${t("player.queue")} · ${Math.max(0, queue.length - index - 1)}`} onPress={() => router.push("/queue")} />
-          <Chip icon="timer" label={sleepLabel} active={!!sleep.endsAt || sleep.afterTrack} onPress={() => setSleepOpen(true)} />
-          {/* Liste önerili karışıkta çalıyorsa: tarzı buradan da değiştir (kullanıcı isteği). */}
-          {radioActive && isRealPlaylist(radioPlaylistId) ? (
-            <Chip
-              icon="sliders"
-              label={t("m.plStyle.title")}
-              onPress={() => usePlaylistStyleSheet.getState().open(radioPlaylistId!, radioListName ?? "")}
-            />
-          ) : null}
-          {current.source !== "local" ? (
-            <Chip
-              icon={downloaded ? "checkCircle" : "download"}
-              label={dlLabel}
-              active={downloaded}
-              onPress={() =>
-                downloaded
-                  ? useTrackSheet.getState().open(current)
-                  : void useDownloadStore.getState().enqueue(current)
-              }
-            />
-          ) : null}
-          <Chip icon="maximize" label={t("m.player.ambient")} onPress={() => router.push("/ambient")} />
-          <DevicePicker />
-        </ScrollView>
-
-        {inDiscovery ? (
-          <View className="mt-6 px-6">
-            <Eyebrow>{locked ? t("discover.lockedOn", { artist: locked }) : t("m.player.discoveryControls")}</Eyebrow>
-            <View className="mt-2.5 flex-row flex-wrap gap-2">
-              <Chip
-                icon="radio"
-                label={t("discover.moreLike")}
-                onPress={() => void usePlayerStore.getState().moreLikeThis(current)}
-              />
-              <Chip icon="refresh" label={discovering ? t("discover.preparing") : t("queue.reroll")} onPress={() => void usePlayerStore.getState().rerollDiscovery()} />
-              {locked ? (
-                <Chip icon="lockOpen" label={t("discover.unlock")} onPress={() => usePlayerStore.getState().setLockedSeedArtist(null)} />
-              ) : null}
-            </View>
+        {current.source !== "local" ? (
+          <View className="mt-5 items-center">
+            <DownloadButton onOpenSong={() => openMenu("song")} />
           </View>
         ) : null}
-
-        <View className="mt-6">
-          <View className="mb-2.5 px-6">
-            <Eyebrow>{t("m.player.artistPrefs", { artist: current.artist })}</Eyebrow>
-          </View>
-          <ArtistActions artist={current.artist} />
-        </View>
 
         {upNext.length ? (
           <View className="mt-8 px-4">
@@ -316,7 +274,42 @@ export default function Player() {
         ) : null}
       </ScrollView>
       <SleepSheet open={sleepOpen} onClose={() => setSleepOpen(false)} />
+      <DeviceSheet rows={remoteRows} open={devicesOpen} onClose={() => setDevicesOpen(false)} />
     </View>
+  );
+}
+
+/** Tek alt düğme: boş → yüzde → ✓. İndirilmişken dokunmak kaldırma seçeneğini açar. */
+function DownloadButton({ onOpenSong }: { onOpenSong: () => void }) {
+  const t = useT();
+  const current = usePlayerStore((s) => s.current);
+  const downloaded = useDownloadStore((s) => (current ? s.downloaded.has(current.id) : false));
+  const job = useDownloadStore((s) => (current ? s.jobs[current.id] : undefined));
+  if (!current) return null;
+  // Önden indirme kullanıcının isteği değil: yüzde gösterme.
+  const active = !downloaded && !!job && !job.speculative && ["queued", "running", "waiting"].includes(job.status);
+  const percent = `${Math.round((job?.progress ?? 0) * 100)}%`;
+  if (active) {
+    return (
+      <View
+        accessible
+        accessibilityLabel={`${t("player.download")} ${percent}`}
+        className="h-12 min-w-12 items-center justify-center"
+      >
+        <Text className="text-accent text-[13px]" style={{ fontFamily: "JetBrainsMono_500Medium" }}>
+          {percent}
+        </Text>
+      </View>
+    );
+  }
+  return (
+    <IconButton
+      name={downloaded ? "checkCircle" : "download"}
+      label={t(downloaded ? "m.player.downloaded" : "player.download")}
+      active={downloaded}
+      size={24}
+      onPress={() => (downloaded ? onOpenSong() : void useDownloadStore.getState().enqueue(current))}
+    />
   );
 }
 
@@ -328,12 +321,14 @@ function useIdleAmbient(): () => void {
   const seconds = useMobileSettings((s) => s.ambientSeconds);
   const playing = usePlayback((s) => s.playing);
   const focused = useIsFocused();
+  // Açık menünün üstüne gelmesin; kapanınca süre baştan sayılır.
+  const sheetOpen = useOverlay((s) => s.sheets > 0);
   const [touchedAt, setTouchedAt] = useState(Date.now());
   useEffect(() => {
-    if (!seconds || !playing || !focused) return;
+    if (!seconds || !playing || !focused || sheetOpen) return;
     const id = setTimeout(() => router.push("/ambient"), seconds * 1000);
     return () => clearTimeout(id);
-  }, [seconds, playing, focused, touchedAt]);
+  }, [seconds, playing, focused, sheetOpen, touchedAt]);
   return () => setTouchedAt(Date.now());
 }
 

@@ -2,10 +2,10 @@ import { router, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
 
-import { HourBars, Meter } from "../src/components/Charts";
+import { Meter } from "../src/components/Charts";
 import { useBottomSpace } from "../src/components/MiniPlayer";
-import { Button, Card, EmptyState, Eyebrow, Section, Segmented, Stat, TopBar } from "../src/components/ui";
-import { clock, count, date, duration, hours } from "../src/lib/fmt";
+import { Button, Card, EmptyState, Section, Segmented, Stat, TopBar } from "../src/components/ui";
+import { count, duration, hours } from "../src/lib/fmt";
 import { useLang, useT } from "../src/lib/i18n.mobile";
 import { statsFor, type RangeStats, type TopRow } from "../src/lib/insights";
 import { useColors } from "../src/theme";
@@ -35,15 +35,6 @@ export default function Stats() {
     }, [range])
   );
 
-  // Geçmişi güne göre grupla (başlık satırı + kayıtlar).
-  const days: { label: string; rows: RangeStats["recent"] }[] = [];
-  for (const r of data?.recent ?? []) {
-    const label = date(r.at, lang);
-    const last = days[days.length - 1];
-    if (last?.label === label) last.rows.push(r);
-    else days.push({ label, rows: [r] });
-  }
-
   return (
     <View className="bg-bg flex-1">
       <TopBar
@@ -51,19 +42,16 @@ export default function Stats() {
         right={<Button small kind="ghost" icon="calendar" label={t("wrapped.open")} onPress={() => router.push("/wrapped")} />}
       />
       <ScrollView contentContainerStyle={{ paddingBottom: bottom }}>
-        <View className="px-5">
-          <Text className="text-muted text-[13px]">{t("stats.subtitle")}</Text>
-          <View className="mt-4">
-            <Segmented
-              value={range}
-              onChange={setRange}
-              options={[
-                { value: 7, label: t("stats.days", { n: 7 }) },
-                { value: 30, label: t("stats.days", { n: 30 }) },
-                { value: 365, label: t("stats.year") },
-              ]}
-            />
-          </View>
+        <View className="px-5 pt-2">
+          <Segmented
+            value={range}
+            onChange={setRange}
+            options={[
+              { value: 7, label: t("stats.days", { n: 7 }) },
+              { value: 30, label: t("stats.days", { n: 30 }) },
+              { value: 365, label: t("stats.year") },
+            ]}
+          />
         </View>
 
         {!data ? (
@@ -74,51 +62,16 @@ export default function Stats() {
           <>
             <View className="px-5 pt-5">
               <Card>
-                <View className="p-4">
-                  <Text className="text-text text-[15px] leading-[22px]">
-                    {t("stats.summary", { hours: hours(data.totalMs, lang), plays: count(data.plays, lang), artists: data.newArtists })}
-                  </Text>
-                  <View className="mt-4 flex-row">
-                    <Stat value={`${hours(data.totalMs, lang)}`} label={`${t("stats.hoursShort")} ${t("stats.listened")}`} accent />
-                    <Stat value={count(data.plays, lang)} label={t("stats.plays")} />
-                  </View>
-                  <View className="mt-4 flex-row">
-                    <Stat value={count(data.artists, lang)} label={t("stats.artists")} />
-                    <Stat value={count(data.newArtists, lang)} label={t("stats.newArtists")} />
-                  </View>
+                <View className="flex-row p-4">
+                  <Stat value={hours(data.totalMs, lang)} label={t("stats.hoursShort")} accent />
+                  <Stat value={count(data.plays, lang)} label={t("stats.plays")} />
+                  <Stat value={count(data.artists, lang)} label={t("stats.artists")} />
                 </View>
               </Card>
             </View>
 
-            <Section title={t("stats.byHour")}>
-              <View className="px-5">
-                <HourBars values={data.byHour} height={72} />
-              </View>
-            </Section>
-
             <TopList title={t("stats.topArtists")} rows={data.topArtists} onPress={(r) => router.push({ pathname: "/artist/[name]", params: { name: r.name } })} />
             <TopList title={t("stats.topTracks")} rows={data.topTracks} />
-
-            <Section title={t("stats.history")}>
-              {days.map((d) => (
-                <View key={d.label} className="px-5 pb-2">
-                  <Text className="text-faint pb-1 pt-2 text-[11px]" style={{ fontFamily: "JetBrainsMono_500Medium" }}>
-                    {d.label}
-                  </Text>
-                  {d.rows.map((r) => (
-                    <View key={`${r.id}-${r.at}`} className="flex-row items-center py-1.5">
-                      <Text className="text-faint w-12 text-[11px]" style={{ fontFamily: "JetBrainsMono_400Regular" }}>
-                        {clock(r.at)}
-                      </Text>
-                      <Text className="text-text flex-1 text-[13px]" numberOfLines={1}>
-                        {r.title}
-                        <Text className="text-muted">{`  ·  ${r.artist}`}</Text>
-                      </Text>
-                    </View>
-                  ))}
-                </View>
-              ))}
-            </Section>
           </>
         )}
       </ScrollView>

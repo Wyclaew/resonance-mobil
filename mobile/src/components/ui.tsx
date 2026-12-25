@@ -153,26 +153,6 @@ function InfoButton({ open, onPress }: { open: boolean; onPress: () => void }) {
   );
 }
 
-/** Başlıksız uzun açıklama (bölüm başlığı olmayan yerler için): tek satır + ⓘ. */
-export function InfoNote({ label, text }: { label: string; text: string }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <View className="px-5 pt-2">
-      <View className="flex-row items-center">
-        <Text className="text-muted flex-1 text-[13px]" numberOfLines={2}>
-          {label}
-        </Text>
-        <InfoButton open={open} onPress={() => setOpen((v) => !v)} />
-      </View>
-      {open ? (
-        <Animated.View entering={FadeIn.duration(140)}>
-          <Text className="text-muted mt-1 text-[12px] leading-[17px]">{text}</Text>
-        </Animated.View>
-      ) : null}
-    </View>
-  );
-}
-
 export function IconButton({
   name,
   label,

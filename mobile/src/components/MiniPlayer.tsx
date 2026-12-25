@@ -26,8 +26,8 @@ import { useLiveProgress } from "../audio/useLiveProgress";
 
 export const TAB_BAR_HEIGHT = 58;
 export const MINI_PLAYER_HEIGHT = 64;
-/** RemoteDeviceBar yüksekliği (döngüsel içe aktarma olmasın diye burada). */
-const REMOTE_BAR_SPACE = 44;
+/** RemoteDeviceBar yüksekliği + boşluğu (döngüsel içe aktarma olmasın diye burada). */
+export const REMOTE_BAR_SPACE = 62;
 /** Mini oynatıcının görünmediği ekranlar (kendi oynatıcı arayüzü olanlar). */
 const HIDDEN_ON = new Set(["player", "ambient", "onboarding", "queue"]);
 

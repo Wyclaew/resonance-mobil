@@ -3,7 +3,6 @@ import { useCallback, useEffect, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { BarMark } from "../../src/components/BarMark";
 import { adoptRemote, useRemoteQueues } from "../../src/components/DevicePicker";
 import { Icon } from "../../src/components/Icon";
 import { useBottomSpace } from "../../src/components/MiniPlayer";
@@ -18,7 +17,7 @@ import { useLang, useT } from "../../src/lib/i18n.mobile";
 import { getPlaylistTracks } from "../../src/lib/playlists";
 import { SMART_LISTS } from "../../src/lib/smartLists";
 import { buildTasteProfile, predictedStyles } from "../../src/lib/taste";
-import { DISCOVERY_ID, usePlayerStore } from "../../src/store/usePlayerStore";
+import { usePlayerStore } from "../../src/store/usePlayerStore";
 import { usePlaylistStore } from "../../src/store/usePlaylistStore";
 import { useSettingsStore } from "../../src/store/useSettingsStore";
 import { useColors } from "../../src/theme";
@@ -26,7 +25,7 @@ import type { Playlist, Track } from "../../src/types";
 
 /**
  * Ana sayfa — masaüstü `HomeView`: gün ve saate göre kaldığın yerden devam.
- * Keşif kartı, saat profilinin tahmini, başka cihazda yarım kalan sıra,
+ * Saat profilinin tahmini, başka cihazda yarım kalan sıra,
  * haftanın keşifleri, son çalınanlar ve listeler.
  */
 export default function Home() {
@@ -37,10 +36,6 @@ export default function Home() {
   const bottom = useBottomSpace(true);
   const playlists = usePlaylistStore((s) => s.playlists);
   const covers = useCovers((s) => s.covers);
-  const discovering = usePlayerStore((s) => s.discovering);
-  const inDiscovery = usePlayerStore((s) => s.radioActive && s.radioPlaylistId === DISCOVERY_ID);
-  const savedDiscovery = usePlayerStore((s) => s.savedDiscovery);
-  const savedTitle = savedDiscovery?.queue[savedDiscovery.index]?.title;
   const avatar = useSettingsStore((s) => s.avatarDataUrl);
   const { rows: remote } = useRemoteQueues();
   const [recent, setRecent] = useState<Track[]>([]);
@@ -121,45 +116,6 @@ export default function Home() {
         <Pressable onPress={() => router.push("/account")} accessibilityLabel={t("profile.account")} className="ml-1">
           <Artwork uri={avatar || undefined} size={34} radius={17} />
         </Pressable>
-      </View>
-
-      {/* Keşif — uygulamanın kalbi; en üstte ve tek büyük eylem. */}
-      <View className="px-5 pt-4">
-        <Card>
-          <View className="flex-row items-center px-5 pb-5 pt-5">
-            <View className="flex-1 pr-3">
-              <View className="flex-row items-center">
-                <BarMark size={14} alive={inDiscovery} />
-                <Text className="text-accent ml-2 text-[10px]" style={{ fontFamily: "JetBrainsMono_500Medium", letterSpacing: 1.4 }}>
-                  {t("home.discoveryTitle").toLocaleUpperCase(lang)}
-                </Text>
-              </View>
-              <Text className="text-text mt-2 text-[19px] leading-6" style={{ fontFamily: "Archivo_700Bold" }}>
-                {inDiscovery
-                  ? t("m.home.discoveryOn")
-                  : savedTitle
-                    ? t("m.home.discoverySaved", { title: savedTitle })
-                    : t("discover.empty")}
-              </Text>
-              <Text className="text-muted mt-1 text-[12px] leading-[17px]">{t("home.discoveryDesc")}</Text>
-            </View>
-          </View>
-          <View className="flex-row gap-2 px-5 pb-5">
-            <Button
-              kind="primary"
-              icon={inDiscovery || savedTitle ? "play" : "compass"}
-              label={inDiscovery ? t("m.home.backToDiscovery") : savedTitle ? t("m.discover.resume") : t("discover.start")}
-              busy={discovering}
-              onPress={() => {
-                if (inDiscovery) router.push("/player");
-                // Listeden başka şarkı açılınca kenara konan keşif: kaldığı yerden sürer.
-                else if (savedTitle) void usePlayerStore.getState().resumeDiscovery();
-                else void usePlayerStore.getState().startDiscovery();
-              }}
-            />
-            <Button kind="ghost" label={t("discover.filters")} icon="sliders" onPress={() => router.push("/discover")} />
-          </View>
-        </Card>
       </View>
 
       {remote[0] ? (

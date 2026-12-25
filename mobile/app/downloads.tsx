@@ -2,6 +2,7 @@ import { useFocusEffect } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import { FlatList, Text, View } from "react-native";
 
+import { FastScroller, GoToPlaying, useFastScroll } from "../src/components/FastScroller";
 import { useBottomSpace } from "../src/components/MiniPlayer";
 import { TrackRow } from "../src/components/TrackRow";
 import { Button, EmptyState, Eyebrow, Segmented, TopBar } from "../src/components/ui";
@@ -50,6 +51,7 @@ export default function Downloads() {
   const kept = useMemo(() => rows.filter((r) => r.downloaded), [rows]);
   const temp = useMemo(() => rows.filter((r) => !r.downloaded), [rows]);
   const shown = tab === "kept" ? kept : temp;
+  const scroll = useFastScroll<Row>({ count: shown.length });
   const total = rows.reduce((a, r) => a + (r.bytes || 0), 0);
   const active = Object.values(jobs).filter((j) => j.status === "running" || j.status === "queued").length;
   // Kalıcı indirme kuyruğu: sürenler, bağlantı bekleyenler ve nedeniyle başarısızlar.
@@ -57,13 +59,15 @@ export default function Downloads() {
 
   return (
     <View className="bg-bg flex-1">
-      <TopBar title={t("downloads.title")} />
+      <TopBar title={t("downloads.title")} right={<GoToPlaying scroll={scroll} items={shown} />} />
+      <View className="flex-1">
       <FlatList
+        {...scroll.listProps}
         data={shown}
         keyExtractor={(r) => r.id}
         contentContainerStyle={{ paddingBottom: bottom, paddingHorizontal: 4 }}
         ListHeaderComponent={
-          <View className="px-4 pb-3">
+          <View className="px-4 pb-3" onLayout={scroll.onHeaderLayout}>
             <Text className="text-muted text-[13px]">{t("downloads.subtitle")}</Text>
             <Text className="text-faint mt-1 text-[11px]" style={{ fontFamily: "JetBrainsMono_400Regular" }}>
               {`${fmtBytes(total, lang)} / ${limitGb > 0 ? `${limitGb} GB` : t("settings.cacheLimitOff")}${
@@ -143,6 +147,8 @@ export default function Downloads() {
         )}
         ListEmptyComponent={<EmptyState icon="download" text={tab === "kept" ? t("downloads.emptyState") : t("m.downloads.tempEmpty")} />}
       />
+      <FastScroller scroll={scroll} bottom={bottom} labelAt={(i) => String(i + 1)} />
+      </View>
     </View>
   );
 }

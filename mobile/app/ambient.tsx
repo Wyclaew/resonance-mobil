@@ -49,7 +49,7 @@ export default function Ambient() {
     return () => {
       alive = false;
     };
-  }, [current?.id]);
+  }, [current]);
 
   const positionMs = progress.position * 1000;
   const active = lines ? lines.filter((l) => l.timeMs <= positionMs).pop() : undefined;

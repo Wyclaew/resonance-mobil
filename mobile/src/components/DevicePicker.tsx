@@ -11,7 +11,7 @@ import { useToastStore } from "../store/useToastStore";
 import { useColors } from "../theme";
 import { Icon } from "./Icon";
 import { Sheet } from "./Sheet";
-import { Artwork, Chip } from "./ui";
+import { Artwork } from "./ui";
 
 /** Başka cihazların senkronlanmış kuyrukları (bu cihaz hariç, boş olmayanlar). */
 export function useRemoteQueues(): { rows: RemoteQueue[]; reload: () => Promise<void> } {
@@ -45,29 +45,9 @@ export function adoptRemote(row: RemoteQueue, t: ReturnType<typeof useT>): void 
 /**
  * ⭐ Çapraz cihaz devam — masaüstündeki `DeviceQueuePicker` gibi AÇIK SEÇİM.
  * ⚠️ Kendiliğinden açılan "devam et?" bandı kullanıcıyı rahatsız etti ve
- * kaldırıldı: seçici yalnız başka cihazın kuyruğu VARSA görünür, kuyruk
+ * kaldırıldı: seçenek yalnız başka cihazın kuyruğu VARSA ⋮ menüsünde görünür, kuyruk
  * DURAKLATILMIŞ kurulur (telefon cebinde kendiliğinden çalmasın).
  */
-export function DevicePicker() {
-  const t = useT();
-  const { rows, reload } = useRemoteQueues();
-  const [open, setOpen] = useState(false);
-  if (!rows.length) return null;
-  return (
-    <>
-      <Chip
-        icon="devices"
-        label={`${t("device.pick")} · ${rows.length}`}
-        onPress={() => {
-          void reload();
-          setOpen(true);
-        }}
-      />
-      <DeviceSheet rows={rows} open={open} onClose={() => setOpen(false)} />
-    </>
-  );
-}
-
 export function DeviceSheet({ rows, open, onClose }: { rows: RemoteQueue[]; open: boolean; onClose: () => void }) {
   const t = useT();
   const lang = useLang();

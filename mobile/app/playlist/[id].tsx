@@ -2,6 +2,7 @@ import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, FlatList, Keyboard, Pressable, ScrollView, Share, Text, TextInput, View } from "react-native";
 
+import { FastScroller, GoToPlaying, initialOf, useFastScroll } from "../../src/components/FastScroller";
 import { Icon } from "../../src/components/Icon";
 import { useBottomSpace } from "../../src/components/MiniPlayer";
 import { PlaylistSuggestions } from "../../src/components/PlaylistSuggestions";
@@ -19,6 +20,7 @@ import { getProfile, setKeepOffline, usePlaylistProfiles } from "../../src/lib/p
 import * as pl from "../../src/lib/playlists";
 import { onTracksRepaired } from "../../src/lib/repairTracks";
 import { encodePlaylist } from "../../src/lib/share";
+import { KARMA_EVENT, type KarmaEventDetail } from "../../src/lib/vote";
 import { useDownloadStore } from "../../src/store/useDownloadStore";
 import { usePlayerStore } from "../../src/store/usePlayerStore";
 import { usePlaylistStore } from "../../src/store/usePlaylistStore";
@@ -43,9 +45,19 @@ function sortTracks(tracks: PlaylistTrack[], key: SortKey, lang: string): Playli
       return [...tracks].sort((a, b) => (b.durationMs ?? 0) - (a.durationMs ?? 0));
     case "karma":
       return [...tracks].sort((a, b) => b.karma - a.karma);
-    default:
+    case "manual":
       return tracks;
   }
+}
+
+/** Oynatıcıdaki karma göstergesi listeden verilen oyu da görsün (`KarmaControl` dinler). */
+async function announceKarma(playlistId: string, trackId: string): Promise<void> {
+  const k = await pl.getTrackKarma(playlistId, trackId);
+  window.dispatchEvent(
+    new CustomEvent<KarmaEventDetail>(KARMA_EVENT, {
+      detail: { playlistId, trackId, karma: k.karma, lastVoteAt: k.lastVoteAt },
+    })
+  );
 }
 
 /**
@@ -107,14 +119,22 @@ export default function PlaylistScreen() {
   );
 
   // Arama açılınca / sorgu değişince listenin başına dön (sonuçlar görünür kalsın).
-  const listRef = useRef<FlatList<PlaylistTrack>>(null);
+  const headerShown = !(searching && query.trim());
+  const scroll = useFastScroll<PlaylistTrack>({
+    count: shown.length,
+    hasHeader: headerShown,
+    onSettle: (atEnd) => {
+      if (atEnd && shownRef.current.length && headerShown) setReachedEnd(true);
+    },
+  });
+  const { listRef } = scroll;
   const newNameRef = useRef(newName);
   newNameRef.current = newName;
   const nameRef = useRef(playlist?.name);
   nameRef.current = playlist?.name;
   useEffect(() => {
     if (searching) listRef.current?.scrollToOffset({ offset: 0, animated: false });
-  }, [searching, query]);
+  }, [searching, query, listRef]);
 
   // Profil depoya etkiyle yüklenir (render sırasında depo güncellenmesin).
   const stored = usePlaylistProfiles((st) => (id ? st.profiles[id] : undefined));
@@ -135,15 +155,24 @@ export default function PlaylistScreen() {
 
   async function vote(track: PlaylistTrack, dir: 1 | -1) {
     if (!id) return;
-    const left = cooldownRemaining(track.lastVoteAt);
-    if (left > 0) {
+    const refuse = (left: number) => {
       hapticWarn();
       useToastStore.getState().show(t("karma.cooldown", { mins: Math.ceil(left / 60_000) }), "info");
+    };
+    const left = cooldownRemaining(track.lastVoteAt);
+    if (left > 0) return refuse(left);
+    try {
+      const res = await pl.voteTrack(id, track.id, dir);
+      // Oy başka yerden (oynatıcı, bildirim, başka cihaz) verilmiş olabilir: satırdaki bilgi eski.
+      if (!res.ok) return refuse(res.cooldownRemainingMs);
+    } catch (e) {
+      console.warn("[liste] oy kaydedilemedi:", e);
+      hapticWarn();
+      useToastStore.getState().show(t("m.playlist.voteFailed"), "error");
       return;
     }
-    const res = await pl.voteTrack(id, track.id, dir);
-    if (!res.ok) return;
     hapticSuccess();
+    void announceKarma(id, track.id).catch(() => {});
     // Biriken model: taze oyun ağırlığı ≈ 1 → karma += yön (masaüstüyle aynı).
     setTracks((ts) =>
       ts.map((x) => (x.id === track.id ? { ...x, karma: x.karma + dir, lastVoteAt: Date.now(), myVote: dir } : x))
@@ -152,6 +181,7 @@ export default function PlaylistScreen() {
       label: t("player.undo"),
       fn: async () => {
         await pl.undoVote(id, track.id);
+        void announceKarma(id, track.id).catch(() => {});
         await load();
       },
     });
@@ -211,7 +241,7 @@ export default function PlaylistScreen() {
   }
 
   const header = (
-    <View className="px-5 pb-3">
+    <View className="px-5 pb-3" onLayout={scroll.onHeaderLayout}>
       <View className="flex-row items-end">
         <Mosaic uris={cover} size={112} radius={14} />
         <View className="ml-4 flex-1">
@@ -304,6 +334,7 @@ export default function PlaylistScreen() {
         title={playlist?.name}
         right={
           <>
+            <GoToPlaying scroll={scroll} items={shown} />
             <IconButton name="search" label={t("playlist.searchInList")} active={searching} onPress={() => { setReorder(false); setSearching((v) => !v); setQuery(""); }} />
             <IconButton name="more" label={t("playlist.playOptions")} onPress={() => setMenu(true)} />
           </>
@@ -337,17 +368,22 @@ export default function PlaylistScreen() {
           </View>
         </View>
       ) : null}
+      <View className="flex-1">
       <FlatList
-        ref={listRef}
+        {...scroll.listProps}
         data={shown}
         keyExtractor={(tr) => tr.id}
-        ListHeaderComponent={searching && query.trim() ? null : header}
+        ListHeaderComponent={headerShown ? header : null}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         contentContainerStyle={{ paddingBottom: bottom, paddingHorizontal: 4 }}
         initialNumToRender={14}
         windowSize={9}
-        onEndReached={() => setReachedEnd(true)}
+        // Kısa listede hemen; hızlı kaydırırken sona değip geçmek öneri isteği başlatmasın
+        // (birkaç radyo isteği demek), durunca `onSettle` karar verir.
+        onEndReached={() => {
+          if (shown.length && headerShown && !scroll.isMoving()) setReachedEnd(true);
+        }}
         ListFooterComponent={
           id && tracks.length ? (
             // Aramada/sıralarken GİZLİ ama takılı kalır: yeniden takılınca öneriler sıfırdan çekilmesin.
@@ -386,6 +422,18 @@ export default function PlaylistScreen() {
           ) : null
         }
       />
+      <FastScroller
+        scroll={scroll}
+        bottom={bottom}
+        labelAt={(i) =>
+          sortKey === "title"
+            ? initialOf(shown[i]?.title, i, lang)
+            : sortKey === "artist"
+              ? initialOf(shown[i]?.artist, i, lang)
+              : String(i + 1)
+        }
+      />
+      </View>
 
       <Sheet visible={menu} onClose={() => setMenu(false)} title={playlist?.name}>
         <SheetAction

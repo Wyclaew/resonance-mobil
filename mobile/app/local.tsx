@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, FlatList, Text, TextInput, View } from "react-native";
 
+import { FastScroller, GoToPlaying, useFastScroll } from "../src/components/FastScroller";
 import { useBottomSpace } from "../src/components/MiniPlayer";
 import { TrackRow } from "../src/components/TrackRow";
 import { Button, EmptyState, Eyebrow, TopBar } from "../src/components/ui";
@@ -43,6 +44,8 @@ export default function LocalMusic() {
     return tracks.filter((tr) => `${tr.title} ${tr.artist} ${tr.album ?? ""}`.toLocaleLowerCase(lang).includes(q));
   }, [tracks, filter, lang]);
 
+  const scroll = useFastScroll<Track>({ count: visible.length });
+
   async function saveAll() {
     setSaving(true);
     try {
@@ -59,7 +62,7 @@ export default function LocalMusic() {
 
   return (
     <View className="bg-bg flex-1">
-      <TopBar title={t("m.library.onDevice")} />
+      <TopBar title={t("m.library.onDevice")} right={<GoToPlaying scroll={scroll} items={visible} />} />
       {tracks === null ? (
         <ActivityIndicator color={c.accent} style={{ marginTop: 40 }} />
       ) : !tracks.length ? (
@@ -67,13 +70,15 @@ export default function LocalMusic() {
           <EmptyState icon="phone" text={t("m.local.none")} action={t("m.local.rescan")} onAction={load} />
         </View>
       ) : (
+        <View className="flex-1">
         <FlatList
+          {...scroll.listProps}
           data={visible}
           keyExtractor={(tr) => tr.id}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ paddingBottom: bottom, paddingHorizontal: 4 }}
           ListHeaderComponent={
-            <View className="px-4 pb-2">
+            <View className="px-4 pb-2" onLayout={scroll.onHeaderLayout}>
               <Text className="text-muted text-[13px] leading-5">{t("import.localDesc")}</Text>
               <View className="mt-3 flex-row items-center justify-between">
                 <Eyebrow>{t("m.local.files", { n: tracks.length })}</Eyebrow>
@@ -95,6 +100,8 @@ export default function LocalMusic() {
             />
           )}
         />
+        <FastScroller scroll={scroll} bottom={bottom} labelAt={(i) => String(i + 1)} />
+        </View>
       )}
     </View>
   );

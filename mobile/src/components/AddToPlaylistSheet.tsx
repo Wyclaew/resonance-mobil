@@ -8,7 +8,6 @@ import { usePlaylistStore } from "../store/usePlaylistStore";
 import { useToastStore } from "../store/useToastStore";
 import { useColors } from "../theme";
 import type { Track } from "../types";
-import { Icon } from "./Icon";
 import { Sheet } from "./Sheet";
 import { useCovers } from "../store/useCovers";
 import { Button, Mosaic } from "./ui";

@@ -13,26 +13,13 @@ export interface TopRow {
   ms: number;
 }
 
-export interface HistoryRow {
-  id: string;
-  title: string;
-  artist: string;
-  thumbnail?: string;
-  at: number;
-  ms: number;
-}
-
 export interface RangeStats {
   totalMs: number;
   plays: number;
   /** Aralıkta dinlenen FARKLI sanatçı sayısı. */
   artists: number;
-  /** Aralıktan önce hiç dinlenmemiş sanatçılar. */
-  newArtists: number;
   topArtists: TopRow[];
   topTracks: TopRow[];
-  byHour: number[];
-  recent: HistoryRow[];
 }
 
 /**
@@ -58,7 +45,7 @@ export async function playlistCovers(): Promise<Record<string, string[]>> {
 export async function statsFor(days: number): Promise<RangeStats> {
   const db = await getDb();
   const since = Date.now() - days * 24 * 3600 * 1000;
-  const [tot, art, trk, hrs, rec, fresh, distinct] = await Promise.all([
+  const [tot, art, trk, distinct] = await Promise.all([
     db.select<{ ms: number; c: number }[]>(
       `SELECT COALESCE(SUM(ms_played),0) AS ms, COUNT(*) AS c FROM play_history WHERE played_at >= $1`,
       [since]
@@ -77,27 +64,6 @@ export async function statsFor(days: number): Promise<RangeStats> {
         GROUP BY t.id ORDER BY plays DESC, ms DESC LIMIT 10`,
       [since]
     ),
-    db.select<{ hour: number; ms: number }[]>(
-      `SELECT hour, SUM(ms_played) AS ms FROM play_history WHERE played_at >= $1 GROUP BY hour`,
-      [since]
-    ),
-    db.select<(HistoryRow & { thumbnail: string | null })[]>(
-      `SELECT t.id, t.title, t.artist, t.thumbnail, h.played_at AS at, h.ms_played AS ms
-         FROM play_history h JOIN tracks t ON t.id = h.track_id
-        WHERE h.played_at >= $1 AND h.ms_played > 20000
-        ORDER BY h.played_at DESC LIMIT 60`,
-      [since]
-    ),
-    db.select<{ c: number }[]>(
-      `SELECT COUNT(*) AS c FROM (
-         SELECT t.artist FROM play_history h JOIN tracks t ON t.id = h.track_id
-          WHERE h.played_at >= $1 AND t.artist <> '' GROUP BY t.artist
-         EXCEPT
-         SELECT t.artist FROM play_history h JOIN tracks t ON t.id = h.track_id
-          WHERE h.played_at < $1 AND t.artist <> '' GROUP BY t.artist
-       )`,
-      [since]
-    ),
     db.select<{ c: number }[]>(
       `SELECT COUNT(DISTINCT t.artist) AS c
          FROM play_history h JOIN tracks t ON t.id = h.track_id
@@ -105,16 +71,11 @@ export async function statsFor(days: number): Promise<RangeStats> {
       [since]
     ),
   ]);
-  const byHour = Array(24).fill(0) as number[];
-  for (const h of hrs) byHour[h.hour % 24] = h.ms;
   return {
     totalMs: tot[0]?.ms ?? 0,
     plays: tot[0]?.c ?? 0,
     artists: distinct[0]?.c ?? 0,
-    newArtists: fresh[0]?.c ?? 0,
     topArtists: art,
     topTracks: trk,
-    byHour,
-    recent: rec.map((r) => ({ ...r, thumbnail: r.thumbnail ?? undefined })),
   };
 }

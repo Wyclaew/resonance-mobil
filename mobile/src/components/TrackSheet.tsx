@@ -20,7 +20,8 @@ import type { QueueItem, Track } from "../types";
 import { useAddToPlaylist } from "./AddToPlaylistSheet";
 import { HourBars } from "./Charts";
 import { Sheet, SheetAction } from "./Sheet";
-import { Artwork, Stat } from "./ui";
+import { PlayerActions, type PlayerMenu } from "./PlayerActions";
+import { Artwork, Segmented, Stat } from "./ui";
 
 /** Sayfanın hangi eylemleri göstereceği — satırın durduğu yere göre. */
 export interface TrackSheetContext {
@@ -36,7 +37,13 @@ export interface TrackSheetContext {
   onSnoozed?: () => void;
   /** Öneri hangi liste için geldi ("bu listede önerme" o listeye yazılır). */
   suggestedFor?: string;
+  /** Oynatıcının ⋮ menüsü: "Oynatıcı" ve "Şarkı" sekmeleri görünür. */
+  player?: PlayerMenu;
+  /** Oynatıcı menüsü hangi sekmede açılsın. */
+  tab?: SheetTab;
 }
+
+type SheetTab = "player" | "song";
 
 interface SheetState {
   track: Track | null;
@@ -59,10 +66,14 @@ export const useTrackSheet = create<SheetState>((set) => ({
 export function TrackSheet() {
   const { track, ctx, close } = useTrackSheet();
   const t = useT();
-  const lang = useLang();
   const [stats, setStats] = useState<TrackStats | null>(null);
+  const [tab, setTab] = useState<SheetTab>("player");
   const downloaded = useDownloadStore((s) => (track ? s.downloaded.has(track.id) : false));
   const isCurrent = usePlayerStore((s) => !!track && s.current?.id === track.id);
+
+  useEffect(() => {
+    if (track) setTab(ctx.tab ?? "player");
+  }, [track, ctx]);
 
   useEffect(() => {
     setStats(null);
@@ -81,12 +92,6 @@ export function TrackSheet() {
     close();
     void fn();
   };
-  const realPlaylist = ctx.playlistId && !ctx.playlistId.startsWith("__") && !ctx.playlistId.includes(":");
-  // Öneri bir listenin akıllı karışığından geldiyse o listede bir daha önerilmesin.
-  const radioList = usePlayerStore.getState().radioPlaylistId;
-  const fromRadio = (track as QueueItem).isRecommendation && isRealPlaylist(radioList) ? radioList : null;
-  const blockList = ctx.suggestedFor ?? fromRadio;
-
   return (
     <Sheet visible onClose={close} scroll>
       <View className="flex-row items-center px-5 pb-3 pt-1">
@@ -101,6 +106,52 @@ export function TrackSheet() {
         </View>
       </View>
 
+      {ctx.player ? (
+        <View className="px-5 pb-2">
+          <Segmented<SheetTab>
+            options={[
+              { value: "player", label: t("m.player.tabPlayer") },
+              { value: "song", label: t("m.player.tabSong") },
+            ]}
+            value={tab}
+            onChange={setTab}
+          />
+        </View>
+      ) : null}
+      {ctx.player && tab === "player" ? (
+        <PlayerActions item={track as QueueItem} menu={ctx.player} run={run} />
+      ) : (
+        <SongActions track={track} ctx={ctx} stats={stats} isCurrent={isCurrent} downloaded={downloaded} run={run} />
+      )}
+    </Sheet>
+  );
+}
+
+/** Şarkıya ait her şey: dinleme karnesi ve eylemler (satırdan açılan sayfa da bu). */
+function SongActions({
+  track,
+  ctx,
+  stats,
+  isCurrent,
+  downloaded,
+  run,
+}: {
+  track: Track;
+  ctx: TrackSheetContext;
+  stats: TrackStats | null;
+  isCurrent: boolean;
+  downloaded: boolean;
+  run: (fn: () => void | Promise<void>) => () => void;
+}) {
+  const t = useT();
+  const lang = useLang();
+  const realPlaylist = ctx.playlistId && !ctx.playlistId.startsWith("__") && !ctx.playlistId.includes(":");
+  // Öneri bir listenin akıllı karışığından geldiyse o listede bir daha önerilmesin.
+  const radioList = usePlayerStore.getState().radioPlaylistId;
+  const fromRadio = (track as QueueItem).isRecommendation && isRealPlaylist(radioList) ? radioList : null;
+  const blockList = ctx.suggestedFor ?? fromRadio;
+  return (
+    <>
       {stats && stats.plays > 0 ? (
         <View className="border-border mx-5 mb-2 rounded-2xl border px-4 py-3.5">
           <View className="flex-row">
@@ -242,6 +293,6 @@ export function TrackSheet() {
           }
         })}
       />
-    </Sheet>
+    </>
   );
 }

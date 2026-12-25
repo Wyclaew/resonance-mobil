@@ -3,6 +3,7 @@ import { useCallback, useState } from "react";
 import { FlatList, Text, View } from "react-native";
 
 import { ArtistActions } from "../../src/components/ArtistActions";
+import { FastScroller, GoToPlaying, useFastScroll } from "../../src/components/FastScroller";
 import { useBottomSpace } from "../../src/components/MiniPlayer";
 import { TrackRow } from "../../src/components/TrackRow";
 import { Button, Card, EmptyState, Eyebrow, Stat, TopBar } from "../../src/components/ui";
@@ -85,8 +86,10 @@ export default function ArtistScreen() {
     }
   }
 
+  const scroll = useFastScroll<Row>({ count: rows.length });
+
   const header = (
-    <View className="pb-2">
+    <View className="pb-2" onLayout={scroll.onHeaderLayout}>
       <View className="px-5">
         <Eyebrow>{t("artist.subtitle", { count: rows.length })}</Eyebrow>
         <Text className="text-text mt-1 text-[32px] leading-[36px]" style={{ fontFamily: "Archivo_800ExtraBold" }} numberOfLines={3}>
@@ -144,8 +147,10 @@ export default function ArtistScreen() {
 
   return (
     <View className="bg-bg flex-1">
-      <TopBar title={name} />
+      <TopBar title={name} right={<GoToPlaying scroll={scroll} items={rows} />} />
+      <View className="flex-1">
       <FlatList
+        {...scroll.listProps}
         data={rows}
         keyExtractor={(r) => r.id}
         ListHeaderComponent={header}
@@ -159,6 +164,8 @@ export default function ArtistScreen() {
         )}
         ListEmptyComponent={loaded ? <EmptyState text={t("artist.noTracks")} /> : null}
       />
+      <FastScroller scroll={scroll} bottom={bottom} labelAt={(i) => String(i + 1)} />
+      </View>
     </View>
   );
 }

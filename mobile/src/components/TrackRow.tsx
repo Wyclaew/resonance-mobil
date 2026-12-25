@@ -1,9 +1,10 @@
 import { memo } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, Text, useWindowDimensions, View } from "react-native";
 
 import { hapticTap } from "../lib/haptics";
 import { useT } from "../lib/i18n.mobile";
 import { mmss } from "../lib/fmt";
+import { trackRowHeight } from "../lib/listLayout";
 import { useDownloadStore } from "../store/useDownloadStore";
 import { usePlayback } from "../store/usePlayback";
 import { usePlayerStore } from "../store/usePlayerStore";
@@ -65,6 +66,8 @@ function TrackRowBase({
 }) {
   const c = useColors();
   const t = useT();
+  // Sabit yükseklik: uzun listeler satırı ölçmeden yerini bilir (`lib/listLayout.ts`).
+  const { fontScale } = useWindowDimensions();
   const active = usePlayerStore((s) => s.current?.id === track.id);
   const playing = usePlayback((s) => active && s.playing);
   const downloaded = useDownloadStore((s) => s.downloaded.has(track.id));
@@ -86,8 +89,8 @@ function TrackRowBase({
       onLongPress={sheet === false ? undefined : openSheet}
       delayLongPress={320}
       android_ripple={{ color: c.surface2 }}
-      className="min-h-[62px] flex-row items-center py-2 pr-1"
-      style={{ opacity: dim ? 0.55 : 1 }}
+      className="flex-row items-center py-2 pr-1"
+      style={{ height: trackRowHeight(fontScale, !!note), opacity: dim ? 0.55 : 1 }}
     >
       <View className="w-5 items-center">
         {karma === undefined ? null : <KarmaBar karma={karma} height={40} />}

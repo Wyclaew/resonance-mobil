@@ -19,6 +19,10 @@ npx expo run:android
 ```
 Ayrıntı, kurallar ve ölçümler: [CLAUDE.md](CLAUDE.md).
 
+## Yasal not
+Kişisel kullanım içindir. YouTube'dan ses çekmek YouTube Hizmet Şartları'na aykırı
+olabilir; bu uygulamayı kendi sorumluluğunda kullan.
+
 ## Durum
 Faz 0 (ses yolu doğrulama) bitti; Faz 2 (mobil iskelet) sürüyor.
 Kişisel kullanım için — mağazaya çıkmayacak.

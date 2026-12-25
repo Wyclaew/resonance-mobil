@@ -7,9 +7,10 @@ import { Alert, AppState, Pressable, ScrollView, Text, View } from "react-native
 import { Icon } from "../../src/components/Icon";
 import { useBottomSpace } from "../../src/components/MiniPlayer";
 import { CatDrawing, Confetti, HeartDrawing } from "../../src/components/SecretCat";
-import { Button, Divider, EmptyState, Eyebrow, InfoNote, Row, Section, Segmented, Toggle, TopBar } from "../../src/components/ui";
+import { Button, Divider, EmptyState, Eyebrow, Row, Section, Segmented, Toggle, TopBar } from "../../src/components/ui";
 import { blockedArtists, loadBlockedArtists, unblockArtist } from "../../src/lib/blocked";
 import { exportJson, importJsonFile, listBackups, backupDb, restoreBackup, type BackupInfo } from "../../src/lib/dbBackup";
+import { getDeviceId } from "../../src/lib/device";
 import { sendReport } from "../../src/lib/bugReport";
 import { diagnosticsReport, runDiagnostics, type DiagStep } from "../../src/lib/diagnose";
 import { cacheUsage, clearTempCache, type CacheUsage } from "../../src/lib/downloads";
@@ -61,7 +62,7 @@ export default function SettingsSection() {
   );
 }
 
-/** Başlık + açıklama + altında seçim (segment) — mobilde açılır liste yerine. */
+/** Başlık + altında seçim (segment) — mobilde açılır liste yerine. `sub` yalnız uyarı içindir. */
 function Choice<T extends string | number>({
   title,
   sub,
@@ -69,7 +70,7 @@ function Choice<T extends string | number>({
   options,
   onChange,
 }: {
-  title: string;
+  title?: string;
   sub?: string;
   value: T;
   options: { value: T; label: string }[];
@@ -77,9 +78,11 @@ function Choice<T extends string | number>({
 }) {
   return (
     <View className="px-5 py-3">
-      <Text className="text-text text-[15px]" style={{ fontFamily: "Inter_500Medium" }}>
-        {title}
-      </Text>
+      {title ? (
+        <Text className="text-text text-[15px]" style={{ fontFamily: "Inter_500Medium" }}>
+          {title}
+        </Text>
+      ) : null}
       {sub ? <Text className="text-muted mt-0.5 text-[12px] leading-[17px]">{sub}</Text> : null}
       <View className="mt-2.5">
         <Segmented value={value} onChange={onChange} options={options} />
@@ -113,7 +116,7 @@ function BackgroundPlayRow() {
     <Row
       icon={restricted ? "warning" : "checkCircle"}
       title={t("m.settings.bgPlay")}
-      sub={restricted ? t("m.settings.bgPlayOff") : t("m.settings.bgPlayOn")}
+      sub={restricted ? t("m.settings.bgPlayOff") : undefined}
       onPress={restricted ? () => void requestBatteryExemption() : undefined}
       right={restricted ? <Text className="text-accent text-[13px]" style={{ fontFamily: "Inter_600SemiBold", color: c.accent }}>{t("m.settings.bgPlayFix")}</Text> : undefined}
     />
@@ -129,11 +132,10 @@ function Playback() {
     <>
       <Section title={t("m.settings.playback")} className="mt-2">
         <BackgroundPlayRow />
-        <Row title={t("settings.normalize")} sub={t("m.settings.normalizeSub")} right={<Toggle value={s.normalizeVolume} onChange={(v) => void s.update("normalizeVolume", v)} />} />
-        <Row title={t("settings.prefetch")} sub={t("m.settings.prefetchSub")} right={<Toggle value={s.prefetchEnabled} onChange={(v) => void s.update("prefetchEnabled", v)} />} />
+        <Row title={t("settings.normalize")} right={<Toggle value={s.normalizeVolume} onChange={(v) => void s.update("normalizeVolume", v)} />} />
+        <Row title={t("settings.prefetch")} right={<Toggle value={s.prefetchEnabled} onChange={(v) => void s.update("prefetchEnabled", v)} />} />
         <Choice
           title={t("settings.queueEnd")}
-          sub={t("settings.queueEndDesc")}
           value={s.queueEndBehavior}
           onChange={(v) => void s.update("queueEndBehavior", v)}
           options={[
@@ -144,7 +146,6 @@ function Playback() {
         />
         <Choice
           title={t("settings.sleepFade")}
-          sub={t("settings.sleepFadeDesc")}
           value={s.sleepFadeSeconds}
           onChange={(v) => void s.update("sleepFadeSeconds", v)}
           options={[
@@ -157,8 +158,6 @@ function Playback() {
       </Section>
       <Section title={t("settings.audioQuality")}>
         <Choice
-          title={t("settings.audioQuality")}
-          sub={t("m.settings.qualitySub")}
           value={s.audioQuality}
           onChange={(v) => void s.update("audioQuality", v)}
           options={[
@@ -167,8 +166,8 @@ function Playback() {
             { value: "low", label: t("m.settings.qualityLow") },
           ]}
         />
-        <Row title={t("m.settings.dataSaver")} sub={t("m.settings.dataSaverSub")} right={<Toggle value={mobile.dataSaver} onChange={(v) => void setDataSaver(v)} />} />
-        <Row title={t("m.settings.wifiOnly")} sub={t("m.settings.wifiOnlySub")} right={<Toggle value={mobile.wifiOnly} onChange={(v) => void setWifiOnly(v)} />} />
+        <Row title={t("m.settings.dataSaver")} right={<Toggle value={mobile.dataSaver} onChange={(v) => void setDataSaver(v)} />} />
+        <Row title={t("m.settings.wifiOnly")} right={<Toggle value={mobile.wifiOnly} onChange={(v) => void setWifiOnly(v)} />} />
       </Section>
     </>
   );
@@ -188,31 +187,27 @@ function Recs() {
   }, [reload]);
   return (
     <>
-      <InfoNote label={t("m.settings.recsSub")} text={t("settings.recIntro")} />
-      <Section title={t("settings.recTitle")}>
-        <Row title={t("settings.recTitle")} sub={t("settings.recDesc")} right={<Toggle value={s.recEnabled} onChange={(v) => void s.update("recEnabled", v)} />} />
+      <Section title={t("settings.recTitle")} className="mt-2">
+        <Row title={t("settings.recTitle")} right={<Toggle value={s.recEnabled} onChange={(v) => void s.update("recEnabled", v)} />} />
         <Choice
           title={t("m.settings.recEveryN")}
-          sub={t("m.settings.recEveryNSub")}
           value={s.recEveryN}
           onChange={(v) => void s.update("recEveryN", v)}
           options={[2, 3, 5, 8].map((n) => ({ value: n, label: `1/${n}` }))}
         />
         <Row
           title={t("m.settings.playlistRadio")}
-          sub={t("m.settings.playlistRadioSub")}
           right={<Toggle value={mobile.playlistRadio} onChange={(v) => void setPlaylistRadio(v)} />}
         />
       </Section>
       <Section title={t("settings.recSourcesHeader")}>
-        <Row title={t("settings.recYouTube")} sub={t("settings.recYouTubeDesc")} right={<Toggle value={s.recYouTube} onChange={(v) => void s.update("recYouTube", v)} />} />
-        <Row title={t("settings.recLibrary")} sub={t("settings.recLibraryDesc")} right={<Toggle value={s.recLibrary} onChange={(v) => void s.update("recLibrary", v)} />} />
+        <Row title={t("settings.recYouTube")} right={<Toggle value={s.recYouTube} onChange={(v) => void s.update("recYouTube", v)} />} />
+        <Row title={t("settings.recLibrary")} right={<Toggle value={s.recLibrary} onChange={(v) => void s.update("recLibrary", v)} />} />
         {!s.recYouTube && !s.recLibrary ? <Text className="text-down px-5 pb-2 text-[12px]">{t("settings.recNoSource")}</Text> : null}
       </Section>
       <Section title={t("settings.karmaHeader")}>
         <Choice
           title={t("settings.karmaHalfLife")}
-          sub={t("settings.karmaHalfLifeDesc")}
           value={s.karmaHalfLifeDays}
           onChange={(v) => void s.update("karmaHalfLifeDays", v)}
           options={[7, 14, 30, 90, 365].map((d) => ({ value: d, label: `${d} ${t("settings.days")}` }))}
@@ -261,14 +256,13 @@ function Storage() {
       <Section title={t("m.settings.storage")} className="mt-2">
         <Choice
           title={t("settings.cacheLimit")}
-          sub={t("settings.cacheLimitDesc")}
           value={s.cacheLimitGb}
           onChange={(v) => void s.update("cacheLimitGb", v)}
           options={[1, 2, 5, 10, 0].map((g) => ({ value: g, label: g === 0 ? t("settings.cacheLimitOff") : `${g} GB` }))}
         />
         <Choice
           title={t("settings.autoDownload")}
-          sub={t("settings.autoDownloadDesc")}
+          sub={t("m.settings.autoDownloadWarn")}
           value={s.autoDownloadTop}
           onChange={(v) => void s.update("autoDownloadTop", v)}
           options={[0, 20, 50, 100].map((n) => ({ value: n, label: n === 0 ? t("settings.off") : String(n) }))}
@@ -278,11 +272,10 @@ function Storage() {
         <Row
           icon="download"
           title={t("settings.downloadsKept")}
-          sub={t("settings.downloadsKeptDesc")}
           value={usage ? `${bytes(usage.keptBytes, lang)} · ${usage.keptCount}` : "…"}
           onPress={() => router.push("/downloads")}
         />
-        <Row icon="hardDrive" title={t("settings.tempCache")} sub={t("settings.tempCacheDesc")} value={usage ? `${bytes(usage.tempBytes, lang)} · ${usage.tempCount}` : "…"} />
+        <Row icon="hardDrive" title={t("settings.tempCache")} value={usage ? `${bytes(usage.tempBytes, lang)} · ${usage.tempCount}` : "…"} />
         <View className="px-5 pt-2">
           <Button
             kind="secondary"
@@ -357,8 +350,6 @@ function Appearance() {
       </Section>
       <Section title={t("settings.screensaver")}>
         <Choice
-          title={t("settings.screensaver")}
-          sub={t("m.settings.ambientSub")}
           value={mobile.ambientSeconds}
           onChange={(v) => void setAmbientSeconds(v)}
           options={[
@@ -391,9 +382,35 @@ function Data() {
     }
   }
 
+  const restore = (name: string, restoredWins: boolean) =>
+    void guard("restore", async () => {
+      await restoreBackup(name, { restoredWins });
+      // Geri yüklenen veriyle ekranları yeniden kur.
+      await Promise.all([usePlaylistStore.getState().refresh(), useDownloadStore.getState().refresh()]);
+      await useSettingsStore.getState().load();
+      usePlayerStore.getState().restore();
+      setBackups(listBackups());
+      show(t("m.settings.restoreDone"), "success");
+    });
+
+  const runImport = () =>
+    guard("import", async () => {
+      const res = await importJsonFile();
+      if (!res) return;
+      await usePlaylistStore.getState().refresh();
+      hapticSuccess();
+      show(t("data.imported", { playlists: res.playlists, tracks: res.tracks, votes: res.votes }), "success");
+    });
+
+  /** İçe aktarma geri alınamaz ve buluta da çıkar → dosya seçilmeden önce sor. */
+  const confirmImport = () =>
+    Alert.alert(t("m.settings.importTitle"), t("m.settings.importBody"), [
+      { text: t("common.cancel"), style: "cancel" },
+      { text: t("m.settings.importPick"), onPress: () => void runImport() },
+    ]);
+
   return (
     <>
-      <InfoNote label={t("m.settings.dataSub")} text={t("m.settings.dataIntro")} />
       <View className="flex-row gap-2 px-5 pt-4">
         <Button kind="primary" icon="upload" label={t("data.exportBackup")} busy={busy === "export"} onPress={() => void guard("export", exportJson)} className="flex-1" />
         <Button
@@ -402,15 +419,7 @@ function Data() {
           label={t("data.importBtn")}
           busy={busy === "import"}
           className="flex-1"
-          onPress={() =>
-            void guard("import", async () => {
-              const res = await importJsonFile();
-              if (!res) return;
-              await usePlaylistStore.getState().refresh();
-              hapticSuccess();
-              show(t("data.imported", { playlists: res.playlists, tracks: res.tracks, votes: res.votes }), "success");
-            })
-          }
+          onPress={confirmImport}
         />
       </View>
 
@@ -429,20 +438,9 @@ function Data() {
               onPress={() =>
                 Alert.alert(t("data.restoreTitle"), t("m.settings.restoreBody", { date: b.at ? date(b.at, lang) : b.name }), [
                   { text: t("common.cancel"), style: "cancel" },
-                  {
-                    text: t("data.restore"),
-                    style: "destructive",
-                    onPress: () =>
-                      void guard("restore", async () => {
-                        await restoreBackup(b.name);
-                        // Geri yüklenen veriyle ekranları yeniden kur.
-                        await Promise.all([usePlaylistStore.getState().refresh(), useDownloadStore.getState().refresh()]);
-                        await useSettingsStore.getState().load();
-                        usePlayerStore.getState().restore();
-                        setBackups(listBackups());
-                        show(t("m.settings.restoreDone"), "success");
-                      }),
-                  },
+                  // Bulutta yedekten sonra silinenler normalde yine silinir; bu seçenek onları geri getirir.
+                  { text: t("m.settings.restoreWins"), onPress: () => restore(b.name, true) },
+                  { text: t("data.restore"), style: "destructive", onPress: () => restore(b.name, false) },
                 ])
               }
             />
@@ -465,7 +463,7 @@ function Diagnostics() {
   const lang = useLang();
   return (
     <>
-      <Section title={t("settings.diagnose")} info={t("m.settings.diagnoseSub")} className="mt-2">
+      <Section title={t("settings.diagnose")} info={`${t("m.settings.diagnoseSub")}\n\n${t("m.report.sendSub")}`} className="mt-2">
         <View className="flex-row gap-2 px-5 pt-3">
           <Button
             kind="primary"
@@ -502,7 +500,6 @@ function Diagnostics() {
             disabled={running}
             onPress={() => void sendReport({ steps })}
           />
-          <Text className="text-faint mt-2 text-[11px] leading-4">{t("m.report.sendSub")}</Text>
         </View>
         {steps.map((s) => (
           <View key={s.label} className="flex-row items-start px-5 pt-3">
@@ -534,6 +531,11 @@ function Diagnostics() {
           <EmptyState icon="checkCircle" text={t("settings.problemsNone")} />
         )}
       </Section>
+      <Section title={t("m.settings.deviceId")}>
+        <Text className="text-muted px-5 py-2 text-[12px]" style={{ fontFamily: "JetBrainsMono_400Regular" }} selectable>
+          {getDeviceId()}
+        </Text>
+      </Section>
     </>
   );
 }
@@ -553,9 +555,6 @@ function About() {
       <Text className="text-text mt-1 text-[28px]" style={{ fontFamily: "Archivo_800ExtraBold" }}>
         {`Resonance ${version}`}
       </Text>
-      <Text className="text-muted mt-3 text-[13px] leading-5">{t("m.about.tagline")}</Text>
-      <Text className="text-faint mt-3 text-[12px] leading-[18px]">{t("about.disclaimer")}</Text>
-      <Text className="text-faint mt-3 text-[12px]">{t("m.about.builtWith")}</Text>
       <Button
         kind="secondary"
         small
