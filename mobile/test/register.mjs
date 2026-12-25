@@ -13,7 +13,7 @@ const PACKAGES = {
   "react-native-track-player": stub("track-player.mjs"),
 };
 
-/** Taklit edilen uygulama dosyaları; `FAKES=store|engine` seçer. */
+/** Taklit edilen uygulama dosyaları; `FAKES=store|engine|styles` seçer. */
 const FAKES = {
   store: {
     "src/audio/player.ts": "engine.mjs",
@@ -23,6 +23,11 @@ const FAKES = {
     "src/lib/playlistRadio.ts": "pradio.mjs",
   },
   engine: { "src/lib/downloads.ts": "downloads.mjs" },
+  styles: {
+    "src/lib/db.ts": "styles.mjs",
+    "src/lib/sync/client.ts": "styles.mjs",
+    "src/lib/sync/engine.ts": "styles.mjs",
+  },
 };
 const fakes = FAKES[process.env.FAKES] ?? {};
 
