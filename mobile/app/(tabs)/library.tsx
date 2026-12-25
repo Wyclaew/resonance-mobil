@@ -108,7 +108,7 @@ export default function Library() {
       </Section>
 
       <Section title={t("smart.header")}>
-        <Text className="text-muted -mt-1 mb-2 px-5 text-[12px]">{t("smart.headerDesc")}</Text>
+        <Text className="text-muted -mt-1 mb-2 px-5 text-[12px]">{t("m.smart.headerDesc")}</Text>
         {SMART_LISTS.map((l) => (
           <Pressable
             key={l.id}

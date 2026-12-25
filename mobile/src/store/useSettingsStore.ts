@@ -5,6 +5,7 @@ import { isTauri } from "../lib/db";
 import { loadSettings, setSetting } from "../lib/settings";
 import { DEFAULT_HALF_LIFE_DAYS } from "../lib/karma";
 import { detectLang, type Lang } from "../lib/i18n";
+import { readFirstPaint } from "../lib/look";
 
 export type Theme = "dark" | "light" | "system";
 
@@ -50,6 +51,12 @@ export interface Settings {
   language: Lang; // arayüz dili ("tr" | "en")
   theme: Theme; // "dark" | "light" | "system"
   onboardingDone: boolean; // ilk açılış rehberi gösterildi mi
+  /** Görünüm kimliği (bkz. lib/look.ts). Tanınmayan değer sade sayılır. */
+  look: string;
+  /** Güç tasarrufu: bütün animasyonlar kapalı. Cihaza özel. */
+  powerSave: boolean;
+  /** Ses yükseltici: üst sınır %200 (+6 dB). Cihaza özel. */
+  volumeBoost: boolean;
 }
 
 const DEFAULTS: Settings = {
@@ -84,6 +91,9 @@ const DEFAULTS: Settings = {
   language: detectLang(),
   theme: "system", // sistem tercihini izle (kullanıcının isteği)
   onboardingDone: false,
+  look: "plain",
+  powerSave: false,
+  volumeBoost: false,
 };
 
 // Ayar alanı ↔ DB anahtarı eşlemesi.
@@ -117,6 +127,9 @@ const KEYS: Record<keyof Settings, string> = {
   language: "appearance.language",
   theme: "appearance.theme",
   onboardingDone: "app.onboardingDone",
+  look: "appearance.look",
+  powerSave: "appearance.powerSave",
+  volumeBoost: "playback.volumeBoost",
 };
 
 interface SettingsState extends Settings {
@@ -127,6 +140,7 @@ interface SettingsState extends Settings {
 
 export const useSettingsStore = create<SettingsState>((set, get) => ({
   ...DEFAULTS,
+  ...readFirstPaint(),
   ready: false,
 
   load: async () => {
@@ -136,7 +150,12 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     }
     try {
       const raw = await loadSettings();
-      const next: Partial<Settings> = {};
+      // İlk boyama kopyası eskimiş olabilir: DB'de satır yoksa varsayılan geçerli.
+      const next: Partial<Settings> = {
+        look: DEFAULTS.look,
+        theme: DEFAULTS.theme,
+        accentColor: DEFAULTS.accentColor,
+      };
       (Object.keys(KEYS) as (keyof Settings)[]).forEach((k) => {
         const v = raw[KEYS[k]];
         if (v === undefined) return;

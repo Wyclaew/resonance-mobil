@@ -1,5 +1,5 @@
 {
-  "desktopCommit": "49a1154712b684a837c2ad1978db9393adb87608",
+  "desktopCommit": "308a1aa8726e5cc2e612dab614e0433659bb9110",
   "files": {
     "types.ts": "b6687d7d6631d17d2354e2d837562e2fce4b0a7d1b131698bc8709ced14f42cb",
     "lib/karma.ts": "87c8a822a259131c2dfcd09eb9a7d1e6372bb22311563d8a104156a1997fb5f8",
@@ -17,8 +17,8 @@
     "lib/deviceQueue.ts": "9f4d76285e3795cb9356a3814511949f3aa2d2c738788fcf1d5a7057a7f8d7e9",
     "lib/recommender.ts": "d9dba3150ad728287f3175c69bb49427ff430ee6c98825a998798c7f8b3e4dfd",
     "lib/discoverWeek.ts": "6eb58e39ede316df55d205f7341034bb7563051bfb875ef196382988f8d1805d",
-    "lib/i18n.ts": "25002c76ab6b5c71709b762c5806817b37d75b5c16485142e7d149961f5e954b",
-    "lib/sync/engine.ts": "d7de5ffa9a4cbc787dbf5f35d5b024439459cf3e6e15b71b3cf072bfb3054fa5",
+    "lib/i18n.ts": "eb20b18cfb9ae58738054ea9bf09ce82078115edf7e9d3d81f82cd71fb7e0b77",
+    "lib/sync/engine.ts": "b720568ca8e1d85debcca627c98eb974b2b9434edeaa761b2b5d1362754e74d4",
     "lib/sync/client.ts": "0ce248da928435748950cf6fe2af3e081062fc1371ad6e995a3df04cfed35b90",
     "lib/sync/resilientFetch.ts": "2def0819c6cd8d201fc37f53ac577676f52a6a87c7edaf2bf6eee547534940a7",
     "lib/settings.ts": "b5254dd3584d36955c3c6fda1ac94a93295f9a4f54073e14a13c9ddabb4df7fe",
@@ -27,11 +27,12 @@
     "lib/format.ts": "7cc51681bcf5cf6c3de1024b17ada2ba670d6f60482a10913bdb92c7b26050eb",
     "lib/tasteParams.ts": "f9be9bf74d2d6d74aa01dc8f104584c0b426be65628259b7fc60d6d0b412dbcb",
     "lib/tasteCore.ts": "de8314ee7f3074249d1530d1fc35de628ca57d3998c1f8aa926e3bf09e1f153f",
+    "lib/look.ts": "80aa575d33c64e4250bcc046f8f98e158385ecbc325d095484c8c954a32d6211",
     "lib/vote.ts": "e0af7247707ca0cb5877afd1219464d9af302466944f4fab2c50fe4dc7edb2e9",
     "lib/lyrics.ts": "41e0fa2487a6079870e9a4985a57b3ef3283c41ef493c2ab6d08bf412d9fb23a",
     "lib/loudness.ts": "acd3397e25c4472a55c751bc04f2a7181a30910e886d82c78cf1e9750e9be994",
     "lib/backup.ts": "aa57e8c5ac08fe75d16e2dad0b96d535b911aa26286c46808ea60a4f488a6c13",
-    "store/useSettingsStore.ts": "f59a164c714e39ff65110a448bbb619351e44f67b0c782c152cedd633d53a0dd",
+    "store/useSettingsStore.ts": "63f491731067cc2781f571874590020a41907dbd71eaf61972081f07246d50e1",
     "store/useToastStore.ts": "d6aa9cc8ce323f79a6ff7660885bcb34083737ee8be9bf71aaa041af63a55b72",
     "store/usePlaylistStore.ts": "ccb7bc22ae65e7edc63b3a270db23333ad5e7e65a1183c1ad0ed78b96083e964",
     "db/migrations.ts": "28a0615d6bbe6d16de7f65bee6db5558cfe79aa0f6786b962443a157aef5aa57"

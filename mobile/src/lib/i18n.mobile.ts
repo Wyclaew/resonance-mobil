@@ -284,6 +284,29 @@ const mtr = {
   "m.wrapped.shareImage": "Görsel olarak paylaş",
   "m.onb.tasteBody":
     "Ayarlar → Zevk profili: hangi sanatçıyı ne kadar sevdiğini, hangi saatte ne dinlediğini görürsün — yanlışsa \"daha az öner\" deyip düzeltirsin.",
+
+  // Masaüstü arayüzünden kalkan, telefonda kullanılan açıklamalar
+  "m.settings.blockedDesc": "Keşfette \"önerme\" dediklerin. Kaldırmak için tıkla.",
+  "m.device.pickHint": "Hangi cihazdaki sırayı buraya getirelim?",
+  "m.import.localDesc": "Bilgisayarındaki şarkıları ekle — dosyalar kopyalanmaz, yerinde çalınır. Resonance bunları da öğrenir ve önerilerine katar.",
+  "m.smart.headerDesc": "Kendini güncelleyen listeler — dinledikçe değişir.",
+  "m.settings.problemsDesc": "Bildirimler kaybolur; tekrar eden hatalar burada birikir (aynı hata tek satırda sayılır).",
+  "m.taste.subtitle": "Resonance seni nasıl tanıyor — ve nerede yanılıyor.",
+  "m.taste.nowSummary": "{context} — bu dilimde {plays} dinleme kaydın var.",
+  "m.taste.confidenceHelp": "Güven, bu dilimde ne kadar tutarlı dinlediğine bakar. Düşükse tahmin neredeyse hiç uygulanmaz — yani tutmayan tahmin kendiliğinden susar.",
+  "m.taste.weeklyHelp": "Haftalık kabul oranı: önerdiklerimin en az %40'ı dinlenenlerin payı. Düşüyorsa model senden uzaklaşıyor demektir.",
+  "m.taste.artistsHelp": "Bu sıralamayı öneri motorunun kendisi kullanıyor. Yüzde, o sanatçıyı önerdiğimde gerçekten dinlenme oranıdır.",
+  "m.taste.footer": "Komşuluk grafiği radyo sonuçlarından kendiliğinden büyür ve bu cihaza özeldir.",
+  "m.search.title": "Ara",
+  "m.search.recent": "Son aramalar",
+  "m.search.hint": "YouTube üzerinde şarkı, sanatçı veya albüm ara — yazdıkça gelir.",
+  "m.import.subtitle": "Spotify / YouTube Music çalma listesi linkini ya da Resonance paylaşım kodunu yapıştır.",
+  "m.import.howTitle": "Nasıl çalışır?",
+  "m.import.howYt": "YouTube / YouTube Music çalma listeleri anahtarsız, doğrudan içe aktarılır. Paylaşım kodu (RSNC1:…) ile bir arkadaşının listesini uygulamana kopyalayabilirsin. Ses YouTube'dan çalar.",
+  "m.import.howSpotifyBold": "Spotify de anahtarsız",
+  "m.import.howSpotify": " — herkese açık bir listenin linkini yapıştırman yeterli. Spotify'ın sesi alınamadığı için şarkılar YouTube'da eşleştirilip oradan çalar.",
+  "m.settings.accentColorDesc": "Butonlar ve etkin öğelerdeki vurgu rengi.",
+  "m.sleep.minutes": "{n} dakika",
 } as const;
 
 export type MKey = keyof typeof mtr;
@@ -551,6 +574,29 @@ const men: Record<MKey, string> = {
   "m.wrapped.shareImage": "Share as image",
   "m.onb.tasteBody":
     "Settings → Taste profile shows how much you like each artist and what you play at which hour — if it's wrong, tap \"recommend less\" to correct it.",
+
+  // Masaüstü arayüzünden kalkan, telefonda kullanılan açıklamalar
+  "m.settings.blockedDesc": "Artists you told Discover not to recommend. Click to unblock.",
+  "m.device.pickHint": "Which device's queue should we load here?",
+  "m.import.localDesc": "Add tracks from this computer — files are not copied, they play in place. Resonance learns from them too.",
+  "m.smart.headerDesc": "Self-updating lists — they change as you listen.",
+  "m.settings.problemsDesc": "Notifications disappear; recurring errors collect here (repeats are counted on one line).",
+  "m.taste.subtitle": "How Resonance sees you — and where it gets you wrong.",
+  "m.taste.nowSummary": "{context} — {plays} plays recorded in this slot.",
+  "m.taste.confidenceHelp": "Confidence reflects how consistent your listening is in this slot. When it's low the prediction barely applies — a guess that doesn't hold fades on its own.",
+  "m.taste.weeklyHelp": "Weekly acceptance: the share of recommendations you played at least 40% of. A falling line means the model is drifting away from you.",
+  "m.taste.artistsHelp": "This is the very ranking the recommender uses. The percentage is how often that artist actually gets played when recommended.",
+  "m.taste.footer": "The neighbour graph grows on its own from radio results and stays on this device.",
+  "m.search.title": "Search",
+  "m.search.recent": "Recent searches",
+  "m.search.hint": "Search YouTube for a song, artist or album — results appear as you type.",
+  "m.import.subtitle": "Paste a Spotify / YouTube Music playlist link, or a Resonance share code.",
+  "m.import.howTitle": "How does it work?",
+  "m.import.howYt": "YouTube / YouTube Music playlists import directly, no key needed. With a share code (RSNC1:…) you can copy a friend's playlist into your app. Audio streams from YouTube.",
+  "m.import.howSpotifyBold": "Spotify needs no key either",
+  "m.import.howSpotify": " — just paste the link to a public playlist. Spotify's audio can't be fetched, so tracks are matched on YouTube and played from there.",
+  "m.settings.accentColorDesc": "The accent color on buttons and active items.",
+  "m.sleep.minutes": "{n} minutes",
 };
 
 export type Key = TrKey | MKey;

@@ -153,7 +153,7 @@ export default function Search() {
     <View className="bg-bg flex-1" style={{ paddingTop: insets.top + 8 }}>
       <View className="px-5">
         <Text className="text-text text-[30px] leading-[34px]" style={{ fontFamily: "Archivo_800ExtraBold" }}>
-          {t("search.title")}
+          {t("m.search.title")}
         </Text>
         <View className="bg-surface-2 mt-4 h-12 flex-row items-center rounded-2xl px-4">
           <Icon name="search" size={18} color={c.muted} />
@@ -192,7 +192,7 @@ export default function Search() {
       {showHistory ? (
         <View className="px-5 pt-6">
           <View className="flex-row items-center justify-between">
-            <Eyebrow>{t("search.recent")}</Eyebrow>
+            <Eyebrow>{t("m.search.recent")}</Eyebrow>
             <Pressable
               onPress={() => {
                 clearSearchHistory();
@@ -270,7 +270,7 @@ export default function Search() {
       ) : searched && !loading ? (
         <EmptyState text={error ?? t("search.noResults")} icon={error ? "warning" : "search"} />
       ) : !showHistory && !loading ? (
-        <EmptyState text={t("search.hint")} icon="search" />
+        <EmptyState text={t("m.search.hint")} icon="search" />
       ) : null}
     </View>
   );

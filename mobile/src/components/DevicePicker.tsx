@@ -54,7 +54,7 @@ export function DeviceSheet({ rows, open, onClose }: { rows: RemoteQueue[]; open
   const c = useColors();
   return (
     <Sheet visible={open} onClose={onClose} title={t("device.pickTitle")} scroll>
-      <Text className="text-muted -mt-1 px-5 pb-3 text-[12px]">{t("device.pickHint")}</Text>
+      <Text className="text-muted -mt-1 px-5 pb-3 text-[12px]">{t("m.device.pickHint")}</Text>
       {rows.map((row) => {
         const now = row.queue[Math.min(row.queueIndex, row.queue.length - 1)];
         return (

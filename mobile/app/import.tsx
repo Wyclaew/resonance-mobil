@@ -94,7 +94,7 @@ export default function Import() {
     <View className="bg-bg flex-1">
       <TopBar title={t("import.title")} />
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: bottom }}>
-        <Text className="text-muted text-[13px] leading-5">{t("import.subtitle")}</Text>
+        <Text className="text-muted text-[13px] leading-5">{t("m.import.subtitle")}</Text>
 
         <View className="bg-surface-2 mt-5 rounded-2xl p-1">
           <TextInput
@@ -156,13 +156,13 @@ export default function Import() {
         ) : null}
 
         <View className="mt-8">
-          <Eyebrow>{t("import.howTitle")}</Eyebrow>
-          <Text className="text-muted mt-2 text-[13px] leading-5">{t("import.howYt")}</Text>
+          <Eyebrow>{t("m.import.howTitle")}</Eyebrow>
+          <Text className="text-muted mt-2 text-[13px] leading-5">{t("m.import.howYt")}</Text>
           <Text className="text-muted mt-2 text-[13px] leading-5">
             <Text className="text-text" style={{ fontFamily: "Inter_600SemiBold" }}>
-              {t("import.howSpotifyBold")}
+              {t("m.import.howSpotifyBold")}
             </Text>
-            {t("import.howSpotify")}
+            {t("m.import.howSpotify")}
           </Text>
           <Text className="text-faint mt-2 text-[12px] leading-[17px]">{t("m.import.spotifyLimit")}</Text>
         </View>

@@ -36,7 +36,7 @@ export function SleepSheet({ open, onClose }: { open: boolean; onClose: () => vo
         </View>
       ) : null}
       {MINUTES.map((m) => (
-        <SheetAction key={m} icon="timer" label={t("sleep.minutes", { n: m })} onPress={pick(() => setMinutes(m))} />
+        <SheetAction key={m} icon="timer" label={t("m.sleep.minutes", { n: m })} onPress={pick(() => setMinutes(m))} />
       ))}
       <SheetAction icon="music" label={t("sleep.afterTrack")} active={afterTrack} onPress={pick(() => setAfterTrack(true))} />
       {endsAt || afterTrack ? (

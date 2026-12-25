@@ -5,6 +5,7 @@ import test, { beforeEach } from "node:test";
 import { cloud, raw } from "./stubs/styles.mjs";
 import { getProfile, updateProfile } from "../src/lib/playlistProfile.ts";
 import { loadPlaylistStyles, migrateLocalStyles, savePlaylistStyle } from "../src/lib/playlistStyleSync.ts";
+import { useSettingsStore } from "../src/store/useSettingsStore.ts";
 
 const phonk = { filters: [], styles: ["phonk"], isolate: true };
 const metal = { filters: ["rock"], styles: ["metal"], isolate: false };
@@ -60,4 +61,13 @@ test("başka cihazdan gelen tarz yüklenir, cihaza özel alanlar kalır", async 
   assert.deepEqual([p.styles, p.isolate, p.everyN, p.artists], [["metal"], false, 4, { a: 2 }]);
   await savePlaylistStyle(id, { styles: [], filters: [], isolate: true });
   assert.deepEqual(saved(id), { filters: [], styles: [], isolate: true });
+});
+
+test("masaüstünden gelen görünüm ayarı telefonun kendi ayarlarını bozmaz", async () => {
+  const put = raw.prepare("INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES (?, ?, 1)");
+  put.run("appearance.look", "vinyl");
+  put.run("appearance.accent", "#123456");
+  await useSettingsStore.getState().load();
+  const s = useSettingsStore.getState();
+  assert.deepEqual([s.ready, s.look, s.accentColor, s.theme], [true, "vinyl", "#123456", "system"]);
 });

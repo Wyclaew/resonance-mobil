@@ -27,3 +27,4 @@ export const getSupabase = () => ({
 });
 export const notifyLocalChange = () => void cloud.pushes++;
 export const subscribeSync = () => () => {};
+export const isSyncedSetting = () => false;

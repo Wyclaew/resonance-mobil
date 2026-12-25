@@ -105,7 +105,7 @@ export default function Taste() {
     <View className="bg-bg flex-1">
       <TopBar title={t("taste.title")} right={<Button small kind="ghost" icon="refresh" label={t("taste.refresh")} busy={loading} onPress={reload} />} />
       <ScrollView contentContainerStyle={{ paddingBottom: bottom }}>
-        <Text className="text-muted px-5 text-[13px]">{t("taste.subtitle")}</Text>
+        <Text className="text-muted px-5 text-[13px]">{t("m.taste.subtitle")}</Text>
 
         {loading && !rows.length ? (
           <View className="items-center pt-12">
@@ -123,7 +123,7 @@ export default function Taste() {
                     {t("taste.nowContext").toLocaleUpperCase(lang)}
                   </Text>
                   <Text className="text-text mt-2 text-[14px] leading-5">
-                    {t("taste.nowSummary", { context: partLabel(cur.part, cur.weekend), plays: bucketPlays })}
+                    {t("m.taste.nowSummary", { context: partLabel(cur.part, cur.weekend), plays: bucketPlays })}
                   </Text>
                   <View className="mt-3 flex-row items-center">
                     <View className="flex-1">
@@ -133,7 +133,7 @@ export default function Taste() {
                       {t("taste.confidence", { pct: Math.round(conf * 100) })}
                     </Text>
                   </View>
-                  <Text className="text-faint mt-2 text-[11px] leading-4">{t("taste.confidenceHelp")}</Text>
+                  <Text className="text-faint mt-2 text-[11px] leading-4">{t("m.taste.confidenceHelp")}</Text>
                 </View>
               </Card>
             </View>
@@ -154,14 +154,14 @@ export default function Taste() {
                 {report.weeks.length > 1 ? (
                   <View className="px-5 pt-4">
                     <RatioBars values={report.weeks.slice(-12).map((w) => (w.shown ? w.accepted / w.shown : null))} height={56} />
-                    <Text className="text-faint mt-2 text-[11px] leading-4">{t("taste.weeklyHelp")}</Text>
+                    <Text className="text-faint mt-2 text-[11px] leading-4">{t("m.taste.weeklyHelp")}</Text>
                   </View>
                 ) : null}
               </Section>
             ) : null}
 
             <Section title={t("taste.artists")}>
-              <Text className="text-muted -mt-1 px-5 pb-2 text-[12px] leading-[17px]">{t("taste.artistsHelp")}</Text>
+              <Text className="text-muted -mt-1 px-5 pb-2 text-[12px] leading-[17px]">{t("m.taste.artistsHelp")}</Text>
               {rows.map((r) => {
                 const w = prefWeight(r.artist);
                 return (
@@ -242,7 +242,7 @@ export default function Taste() {
               </Section>
             ) : null}
 
-            <Text className="text-faint px-5 pt-8 text-[11px] leading-4">{t("taste.footer")}</Text>
+            <Text className="text-faint px-5 pt-8 text-[11px] leading-4">{t("m.taste.footer")}</Text>
           </>
         )}
       </ScrollView>

@@ -25,7 +25,7 @@ FILES = [
     "lib/i18n.ts",
     "lib/sync/engine.ts", "lib/sync/client.ts", "lib/sync/resilientFetch.ts",
     "lib/settings.ts", "lib/playlists.ts", "lib/history.ts", "lib/format.ts",
-    "lib/tasteParams.ts", "lib/tasteCore.ts",
+    "lib/tasteParams.ts", "lib/tasteCore.ts", "lib/look.ts",
     "lib/vote.ts", "lib/lyrics.ts", "lib/loudness.ts",
     "lib/backup.ts",
     "store/useSettingsStore.ts", "store/useToastStore.ts", "store/usePlaylistStore.ts",

@@ -214,7 +214,7 @@ function Recs() {
           options={[7, 14, 30, 90, 365].map((d) => ({ value: d, label: `${d} ${t("settings.days")}` }))}
         />
       </Section>
-      <Section title={t("settings.blockedHeader")} info={t("settings.blockedDesc")}>
+      <Section title={t("settings.blockedHeader")} info={t("m.settings.blockedDesc")}>
         {blocked.length ? (
           blocked.map((a) => (
             <Row
@@ -331,7 +331,7 @@ function Appearance() {
           ]}
         />
       </Section>
-      <Section title={t("settings.accentColor")} info={t("settings.accentColorDesc")}>
+      <Section title={t("settings.accentColor")} info={t("m.settings.accentColorDesc")}>
         <View className="flex-row flex-wrap gap-3 px-5 pt-3">
           {ACCENTS.map((a) => {
             const on = s.accentColor.toLowerCase() === a.v;
@@ -517,7 +517,7 @@ function Diagnostics() {
           </View>
         ))}
       </Section>
-      <Section title={t("settings.problems")} info={t("settings.problemsDesc")} action={problems.length ? t("settings.problemsClear") : undefined} onAction={clearProblems}>
+      <Section title={t("settings.problems")} info={t("m.settings.problemsDesc")} action={problems.length ? t("settings.problemsClear") : undefined} onAction={clearProblems}>
         {problems.length ? (
           problems.map((p) => (
             <View key={p.message} className="px-5 py-2">
