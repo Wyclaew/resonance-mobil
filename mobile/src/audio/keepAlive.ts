@@ -55,7 +55,8 @@ export function installKeepAlive(): void {
       return;
     }
     // Biz duraklatmadık ama durdu: sistem kararı (kulaklık, ses odağı). Kayda geç.
-    if (wantsPlayback() && (state === State.Paused || state === State.Stopped) && prev === State.Playing) {
+    // (Motorda parça yoksa durduran biziz: yüklenemeyen parçada bağlantı bekleniyor.)
+    if (wantsPlayback() && engine.loadedItemUid() && (state === State.Paused || state === State.Stopped) && prev === State.Playing) {
       const cur = usePlayerStore.getState().current;
       console.log(`[audio] sistem duraklattı (kulaklık/başka uygulama?): ${cur?.title ?? "?"}`);
       noteSystemPause();

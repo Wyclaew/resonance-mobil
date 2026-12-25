@@ -412,3 +412,13 @@ export function markUnloaded(): void {
   loadedUid = null;
   prepared = null;
 }
+
+/**
+ * Kuyruk yeni parçaya geçti ama o YÜKLENEMEDİ: önceki parça arkada çalmayı sürdürmesin.
+ * ⛔ BUG'DI (emülatörde görüldü): çevrimdışıyken "sonraki" → ekranda yeni şarkı + "bağlantı
+ * yok", kulakta ve bildirimde eskisi sürüyordu.
+ */
+export async function silenceStale(): Promise<void> {
+  markUnloaded();
+  await withQueue(() => TrackPlayer.pause()).catch(() => {});
+}

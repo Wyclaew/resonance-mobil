@@ -1,1 +1,1 @@
-export const cachedPath = async () => null, currentSourceId = async () => null, isNetworkError = () => false, NetworkDownError = class extends Error {};
+export const cachedPath = async () => null, currentSourceId = async () => null, isNetworkError = (e) => /unknownhost/i.test(String(e?.message)), NetworkDownError = class extends Error {};

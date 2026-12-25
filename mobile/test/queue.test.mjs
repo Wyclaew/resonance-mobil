@@ -5,6 +5,7 @@ import { eng } from "./stubs/engine.mjs";
 import { plays } from "./stubs/history.mjs";
 import { tp } from "./stubs/track-player.mjs";
 import { DISCOVERY_ID, onAdvancedTo, usePlayerStore as S } from "../src/store/usePlayerStore.ts";
+import { setWantPlaying } from "../src/audio/intent.ts";
 import { decideNext } from "../src/store/queueLogic.ts";
 
 const tracks = (n) =>
@@ -15,7 +16,7 @@ const tracks = (n) =>
 beforeEach(() => {
   eng.started.length = 0;
   plays.length = 0;
-  Object.assign(eng, { fail: null, loaded: null, onAdopt: null });
+  Object.assign(eng, { fail: null, loaded: null, onAdopt: null, errorText: null, silenced: false });
   tp.position = 0;
   S.setState({
     queue: [], current: null, index: -1, shuffleMode: "off", repeat: "off",
@@ -105,4 +106,36 @@ test("kuyruk sonu kararı", () => {
   assert.equal(decideNext({ ...end, behavior: "recommend" }), "refill");
   assert.equal(decideNext({ ...end, behavior: "recommend", recsAllowed: false }), "stop");
   assert.deepEqual(decideNext({ ...end, behavior: "repeat" }), { index: 0 });
+});
+
+test("çevrimdışı yüklenemeyen parçada eski ses susar; beklerken duraklatılırsa kendiliğinden başlamaz", async (ctx) => {
+  ctx.mock.timers.enable({ apis: ["setTimeout"] });
+  const list = tracks(3);
+  await S.getState().playNow(list[0], list);
+  Object.assign(eng, { fail: () => true, errorText: "UnknownHostException: resolve host" });
+  await S.getState().next();
+  assert.equal(S.getState().current.id, "t1");
+  assert.equal(eng.silenced, true);
+  assert.equal(S.getState().loading, false);
+  // Bağlantı geldi ama kullanıcı bu arada duraklattı.
+  eng.fail = null;
+  setWantPlaying(false);
+  const before = eng.started.length;
+  ctx.mock.timers.tick(20_000);
+  ctx.mock.timers.tick(10);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(eng.started.length, before);
+});
+
+test("çevrimdışı bekleyen parça bağlantı gelince sürer", async (ctx) => {
+  ctx.mock.timers.enable({ apis: ["setTimeout"] });
+  const list = tracks(3);
+  await S.getState().playNow(list[0], list);
+  Object.assign(eng, { fail: () => true, errorText: "UnknownHostException: resolve host" });
+  await S.getState().next();
+  eng.fail = null;
+  ctx.mock.timers.tick(20_000);
+  ctx.mock.timers.tick(10);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(eng.started.at(-1), "t1");
 });

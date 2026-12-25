@@ -2,7 +2,7 @@ import * as Network from "expo-network";
 import TrackPlayer, { State } from "react-native-track-player";
 import { create } from "zustand";
 
-import { setWantPlaying } from "../audio/intent";
+import { setWantPlaying, wantsPlayback } from "../audio/intent";
 import * as engine from "../audio/player";
 import { useSleepTimer } from "../audio/sleepTimer";
 import { prewarmUrls } from "../audio/urlCache";
@@ -361,7 +361,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       if (get().current?.uid !== item.uid) return;
       console.error("[player] çalınamadı:", item.title, errorText(e));
       if (opts.autoplay === false) {
-        engine.markUnloaded();
+        void engine.silenceStale();
         set({ loading: false, error: errorText(e) });
         return;
       }
@@ -389,11 +389,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           return;
         }
         if (offline) {
-          engine.markUnloaded();
+          void engine.silenceStale();
           set({ loading: false, error: t("m.player.offline"), pendingStartMs: opts.startMs ?? 0 });
           whenOnline(() => {
             const now = get();
-            if (now.current?.uid === item.uid && engine.loadedItemUid() !== item.uid && !now.loading) {
+            if (wantsPlayback() && now.current?.uid === item.uid && engine.loadedItemUid() !== item.uid && !now.loading) {
               console.log("[player] bağlantı geldi — kaldığı yerden devam");
               void startAt(now.index, { startMs: now.pendingStartMs });
             }
@@ -412,7 +412,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           useToastStore.getState().show(t("m.player.weakNetwork"), "info");
           setTimeout(() => {
             const now = get();
-            if (now.current?.uid === item.uid && engine.loadedItemUid() !== item.uid && !now.loading) {
+            if (wantsPlayback() && now.current?.uid === item.uid && engine.loadedItemUid() !== item.uid && !now.loading) {
               void get().next("error");
             }
           }, RETRY_PAUSE_MS);
@@ -423,14 +423,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         return;
       }
       // ⛔ "Yükleniyor"da ASILI KALMA (CLAUDE.md v1.8.8): durumu duraklatılmışa çek.
-      engine.markUnloaded();
+      void engine.silenceStale();
       set({ loading: false, error: errorText(e) });
       useToastStore.getState().show(`${t("player.playFailed")}: ${errorText(e)}`, "error");
       if (netErr) {
         // Her şey denendi ama sebep ağ: bağlantı düzelince kendiliğinden yeniden dene.
         whenOnline(() => {
           const now = get();
-          if (now.current?.uid === item.uid && engine.loadedItemUid() !== item.uid && !now.loading) {
+          if (wantsPlayback() && now.current?.uid === item.uid && engine.loadedItemUid() !== item.uid && !now.loading) {
             consecutiveErrors = 0;
             void startAt(now.index, { startMs: opts.startMs ?? 0 });
           }
