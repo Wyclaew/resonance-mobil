@@ -1,10 +1,10 @@
 import { Vibration } from "react-native";
-import TrackPlayer, { Event } from "react-native-track-player";
+import TrackPlayer, { Event, State } from "react-native-track-player";
 
-import { voteCurrent } from "../lib/vote";
-import { setWantPlaying } from "./keepAlive";
 import { useDownloadStore } from "../store/useDownloadStore";
 import { usePlayerStore } from "../store/usePlayerStore";
+import { setWantPlaying } from "./intent";
+import { voteFromNotification } from "./voteFeedback";
 
 /**
  * Arka plan oynatma servisi — kilit ekranı / bildirim / kulaklık tuşları.
@@ -28,21 +28,26 @@ async function safely(label: string, fn: () => Promise<unknown> | unknown) {
 
 const player = () => usePlayerStore.getState();
 
-/**
- * Kilit ekranından basılan 👍 👎 ⬇ sessiz kalmasın: kısa titreşim. Bildirim (toast) bu
- * bağlamda görünmeyebilir (ekran kilitli / uygulama arka planda).
- */
+/** Kilit ekranından indirme isteği alındı: ekran kilitliyken bildirim (toast) görünmez. */
 const CONFIRM_VIBRATION_MS = 35;
-function confirmTap(): void {
-  try {
-    Vibration.vibrate(CONFIRM_VIBRATION_MS);
-  } catch {
-    /* titreşim yoksa önemli değil */
-  }
+
+/**
+ * ⛔ BUG'DI: uzaktan PLAY `toggle()` çağırıyordu; çalarken gelen ikinci PLAY (kulaklık,
+ * araç, `media_session dispatch play`) müziği DURDURUYORDU. PLAY yalnız başlatır.
+ */
+async function playOnly(): Promise<void> {
+  if (player().loading) return setWantPlaying(true);
+  const { state } = await TrackPlayer.getPlaybackState();
+  const active = state === State.Playing || state === State.Buffering || state === State.Loading;
+  // Tamponlarken duraklatılmış olabilir → yalnız gerçekten çalma isteği sürüyorsa dokunma.
+  if (active && (await TrackPlayer.getPlayWhenReady())) return;
+  await player().toggle();
 }
 
 export async function PlaybackService() {
-  TrackPlayer.addEventListener(Event.RemotePlay, () => safely("play", () => player().toggle()));
+  TrackPlayer.addEventListener(Event.RemotePlay, () => safely("play", playOnly));
+  // Kulaklık düğmesi / PLAY_PAUSE tuşu ayrı olaydır; dinleyicisi yoktu, basış kayboluyordu.
+  TrackPlayer.addEventListener(Event.RemotePlayPause, () => safely("play-pause", () => player().toggle()));
   TrackPlayer.addEventListener(Event.RemotePause, () =>
     safely("pause", () => {
       setWantPlaying(false);
@@ -65,15 +70,15 @@ export async function PlaybackService() {
   // track-player'da; burada ayrıca ele almak duraklatılmış müziği geri açıyordu.
   // Kilit ekranı / bildirim oyu — arayüzdeki oyla AYNI yoldan geçer
   // (`vote.ts`), yoksa oy sessizce öğrenmeye katılmazdı.
-  TrackPlayer.addEventListener(Event.RemoteLike, () => safely("like", () => voteCurrent(1).then(confirmTap)));
-  TrackPlayer.addEventListener(Event.RemoteDislike, () => safely("dislike", () => voteCurrent(-1).then(confirmTap)));
+  TrackPlayer.addEventListener(Event.RemoteLike, () => safely("like", () => voteFromNotification(1)));
+  TrackPlayer.addEventListener(Event.RemoteDislike, () => safely("dislike", () => voteFromNotification(-1)));
   // Kilit ekranındaki ⬇ düğmesi (yerel adı "bookmark"): çalan parçayı indir.
   TrackPlayer.addEventListener(Event.RemoteBookmark, () =>
     safely("download", async () => {
       const track = player().current;
       if (track && track.source !== "local") {
         await useDownloadStore.getState().enqueue(track);
-        confirmTap();
+        Vibration.vibrate(CONFIRM_VIBRATION_MS);
       }
     })
   );

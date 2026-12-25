@@ -35,6 +35,11 @@ interface Native {
   isIgnoringBatteryOptimizations(): boolean;
   scanLocal(limit: number): Promise<Track[]>;
   loudness(videoId: string): Promise<{ lufs: number; targetLufs: number }>;
+  setSleepTimer(durationMs: number, fadeMs: number): boolean;
+  setVoteState(trackId: string, direction: number | null, note: string | null, noteMs: number): boolean;
+  setCurrentGain(trackId: string, gain: number): boolean;
+  startHeadlessTask(taskKey: string): boolean;
+  holdCpu(ms: number): void;
 }
 
 const native = requireNativeModule<Native>("ResonanceExtractor");
@@ -104,3 +109,22 @@ export function pickStream(
  * Masaüstü aynı değeri ffmpeg ile dosyadan ölçüyor; hedef ikisinde de −14 LUFS.
  */
 export const loudness = (videoId: string) => native.loudness(videoId);
+
+// ── Çalma servisi (patches/ → ResonanceControl.kt) ─────────────────────────
+
+/** Süre dolunca duraklatır, son `fadeMs`'te kısar. 0 = iptal. `false` = servis henüz yok. */
+export const setSleepTimer = (durationMs: number, fadeMs: number): boolean => native.setSleepTimer(durationMs, fadeMs);
+/** Uyku zamanlayıcısı duraklattığında gelen cihaz olayı. */
+export const SLEEP_FINISHED_EVENT = "resonance-sleep-finished";
+
+/** Kilit ekranı: dolu başparmak (`null` = değiştirme) + sanatçı satırında kısa yazı. */
+export const setVoteState = (trackId: string, direction: 1 | -1 | 0 | null, note: string | null, noteMs = 2000): boolean =>
+  native.setVoteState(trackId, direction, note, noteMs);
+
+/** Çalan parçanın eşitleme kazancı — yalnız kullanıcı ayarı değiştirince. */
+export const setCurrentGain = (trackId: string, gain: number): boolean => native.setCurrentGain(trackId, gain);
+
+export const startHeadlessTask = (taskKey: string): boolean => native.startHeadlessTask(taskKey);
+
+/** Çalmıyorken (ağ bekleme, indirme) işlemciyi en çok `ms` uyanık tut; 0 bırakır. */
+export const holdCpu = (ms: number): void => native.holdCpu(ms);

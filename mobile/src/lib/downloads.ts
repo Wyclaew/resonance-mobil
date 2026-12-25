@@ -39,6 +39,13 @@ export class NoPlayableVersionError extends Error {
   }
 }
 
+/** Kullanıcı süren indirmeyi kaldırdı — hata değil. */
+export class DownloadCancelledError extends Error {
+  constructor() {
+    super("indirme iptal edildi");
+  }
+}
+
 export interface DownloadProgress {
   bytes: number;
   total: number;
@@ -79,9 +86,11 @@ async function urlHealth(url: string, contentLength: number): Promise<string | n
 async function fetchRange(url: string, from: number, to: number, signal?: AbortSignal): Promise<Uint8Array> {
   let lastError: unknown;
   for (let attempt = 0; attempt < MAX_RETRY; attempt++) {
-    if (signal?.aborted) throw new Error("indirme iptal edildi");
+    if (signal?.aborted) throw new DownloadCancelledError();
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), CHUNK_TIMEOUT_MS);
+    const cancel = () => ctl.abort();
+    signal?.addEventListener("abort", cancel);
     try {
       const res = await fetch(url, { headers: { Range: `bytes=${from}-${to}` }, signal: ctl.signal });
       if (res.status === 403 || res.status === 410) throw new RestrictedError(`HTTP ${res.status}`);
@@ -91,11 +100,13 @@ async function fetchRange(url: string, from: number, to: number, signal?: AbortS
       if (res.status !== 206 && res.status !== 200) throw new Error(`HTTP ${res.status}`);
       return new Uint8Array(await res.arrayBuffer());
     } catch (e) {
+      if (signal?.aborted) throw new DownloadCancelledError();
       if (e instanceof RestrictedError) throw e;
       lastError = e;
       await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
     } finally {
       clearTimeout(timer);
+      signal?.removeEventListener("abort", cancel);
     }
   }
   const msg = `parça indirilemedi (${from}-${to}): ${String(lastError instanceof Error ? lastError.message : lastError)}`;
@@ -127,7 +138,8 @@ export interface DownloadResult {
 export async function downloadTrack(
   track: Track,
   opts: {
-    permanent?: boolean;
+    /** Bitişte okunur: önden inen parça bu arada kalıcıya yükseltilmiş olabilir. */
+    permanent?: () => boolean;
     /** Ayarlar → Ses kalitesi (masaüstündeki `audioQuality`). */
     quality?: StreamQuality;
     onProgress?: (p: DownloadProgress) => void;
@@ -186,7 +198,7 @@ async function downloadStream(
   trackId: string,
   videoId: string,
   stream: AudioStreamInfo,
-  opts: { permanent?: boolean; onProgress?: (p: DownloadProgress) => void; signal?: AbortSignal }
+  opts: { permanent?: () => boolean; onProgress?: (p: DownloadProgress) => void; signal?: AbortSignal }
 ): Promise<DownloadResult> {
   // İçerik uzunluğu bilinmiyorsa (0 / -1) uzunluksuz kipte parça parça ilerlenir.
   // ⚠️ BUG'DI: -1 geldiğinde döngü hiç dönmüyor, 0 baytlık "başarılı" indirme yazılıyordu.
@@ -204,7 +216,7 @@ async function downloadStream(
     written = 0;
   }
   if (total > 0 && written === total) {
-    await recordCache(trackId, file.uri, written, stream.format, opts.permanent ?? false);
+    await recordCache(trackId, file.uri, written, stream.format, opts.permanent?.() ?? false);
     return { path: file.uri, bytes: written, format: stream.format };
   }
   if (!file.exists) file.create({ intermediates: true });
@@ -215,7 +227,7 @@ async function downloadStream(
   try {
     handle.offset = written;
     while (total === 0 || written < total) {
-      if (opts.signal?.aborted) throw new Error("indirme iptal edildi");
+      if (opts.signal?.aborted) throw new DownloadCancelledError();
       const to = total > 0 ? Math.min(written + CHUNK, total) - 1 : written + CHUNK - 1;
       const chunk = await fetchRange(stream.url, written, to, opts.signal);
       if (chunk.length === 0) break;
@@ -229,7 +241,7 @@ async function downloadStream(
   }
   if (written === 0) throw new Error("boş dosya indi");
 
-  await recordCache(trackId, file.uri, written, stream.format, opts.permanent ?? false);
+  await recordCache(trackId, file.uri, written, stream.format, opts.permanent?.() ?? false);
   return { path: file.uri, bytes: written, format: stream.format };
 }
 

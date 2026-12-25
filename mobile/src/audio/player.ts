@@ -8,7 +8,6 @@ import TrackPlayer, {
 
 import * as Extractor from "../../modules/resonance-extractor";
 import { cachedPath, currentSourceId } from "../lib/downloads";
-import { gainForTrack } from "../lib/loudness";
 import { isPlayableHere } from "../lib/localAudio";
 import { getMobileSettings, onCellular } from "../lib/mobileSettings";
 import { announceRelink, findAlternative, findStandIn, isUnavailable } from "../lib/relink";
@@ -22,7 +21,8 @@ import type { QueueItem, Track } from "../types";
 const NOTIFICATION_LIKE = 12 as Capability;
 const NOTIFICATION_DISLIKE = 13 as Capability;
 const NOTIFICATION_DOWNLOAD = 14 as Capability;
-import { setWantPlaying } from "./keepAlive";
+import { startGain } from "./gain";
+import { pauseCount, setWantPlaying } from "./intent";
 import { invalidateUrl, resolveCached } from "./urlCache";
 
 /**
@@ -50,91 +50,27 @@ let prepared: { uid: string; index: number } | null = null;
 export const loadedItemUid = () => loadedUid;
 export const preparedNext = () => prepared;
 
+/** En son `prepareUpcoming` isteği. Geç çözülen eski sıradaki, yenisini EZMESİN. */
+let prepareToken = 0;
+
+/**
+ * Track-player kuyruğunu değiştiren bölümler SIRAYLA çalışır. Her biri birkaç köprü
+ * çağrısından oluşuyor; araya giren ikinci bir bölüm sıra numaralarını kaydırıyordu.
+ * ⚠️ Yavaş işler (adres çözümü) bölümün DIŞINDA kalmalı.
+ */
+let queueLock: Promise<unknown> = Promise.resolve();
+function withQueue<T>(section: () => Promise<T>): Promise<T> {
+  const run = queueLock.then(section, section);
+  queueLock = run.catch(() => {});
+  return run;
+}
+
 /** Önden hazırlanan sıradakini at (yüklenirken hata verdi) — sonra taze adresle yeniden hazırlanır. */
 export async function dropPrepared(): Promise<void> {
-  if (!prepared) return;
-  prepared = null;
-  await TrackPlayer.removeUpcomingTracks().catch(() => {});
-}
-
-/**
- * Şu anki parçanın eşitleme kazancı (0..1). Uyku zamanlayıcı sesi kıstıktan
- * sonra 1'e DEĞİL buna döner — yoksa sonraki parça eşitlemesiz patlardı.
- */
-let gain = 1;
-export const currentGain = () => gain;
-
-/**
- * Kullanıcı duraklat/devam ederken kısa ses geçişi (Spotify'da `pause_fade_time_ms`):
- * ses aniden kesilip patlamasın. Hedef `gain` → ses eşitlemesi bozulmaz.
- * Uyku zamanlayıcısı sesi tutarken (holdVolume) dokunulmaz.
- */
-const FADE_MS = 180;
-const FADE_STEPS = 6;
-
-async function ramp(from: number, to: number): Promise<void> {
-  for (let i = 1; i <= FADE_STEPS; i++) {
-    await TrackPlayer.setVolume(from + ((to - from) * i) / FADE_STEPS);
-    await new Promise((r) => setTimeout(r, FADE_MS / FADE_STEPS));
-  }
-}
-
-export async function pauseWithFade(): Promise<void> {
-  if (volumeHeld) return TrackPlayer.pause();
-  try {
-    await ramp(gain, 0);
-  } finally {
-    await TrackPlayer.pause();
-    await TrackPlayer.setVolume(gain);
-  }
-}
-
-export async function playWithFade(): Promise<void> {
-  if (volumeHeld) return TrackPlayer.play();
-  await TrackPlayer.setVolume(0);
-  await TrackPlayer.play();
-  try {
-    await ramp(0, gain);
-  } catch {
-    await TrackPlayer.setVolume(gain);
-  }
-}
-
-/** Uyku zamanlayıcısı sesi kısarken kazanç uygulanmasın. */
-let volumeHeld = false;
-export function holdVolume(on: boolean): void {
-  volumeHeld = on;
-}
-
-/**
- * ⭐ SES SEVİYESİ EŞİTLEME (masaüstündeki `loudness.ts`, aynı −14 LUFS hedefi).
- * İlk ölçüm ~0.5 sn sürebilir: en fazla {@link GAIN_WAIT_MS} beklenir, olmazsa
- * parça başlar ve kazanç gelince uygulanır. Sıradaki parça önden ölçüldüğü için
- * (`premeasure`) geçişte çoğunlukla anında hazırdır.
- */
-const GAIN_WAIT_MS = 800;
-
-export async function applyLoudness(item: Track & { uid?: string }): Promise<void> {
-  if (!useSettingsStore.getState().normalizeVolume || item.source === "local") {
-    gain = 1;
-    if (!volumeHeld) await TrackPlayer.setVolume(1);
-    return;
-  }
-  const pending = gainForTrack(item.id, item.sourceId).then((g) => Math.min(1, g));
-  const timeout = new Promise<null>((r) => setTimeout(() => r(null), GAIN_WAIT_MS));
-  const first = await Promise.race([pending, timeout]);
-  if (first !== null) {
-    gain = first;
-    if (!volumeHeld) await TrackPlayer.setVolume(gain);
-    return;
-  }
-  gain = 1;
-  if (!volumeHeld) await TrackPlayer.setVolume(1);
-  void pending.then(async (g) => {
-    // Bu arada başka parçaya geçildiyse eskisinin kazancını uygulama.
-    if (item.uid && loadedUid !== item.uid) return;
-    gain = g;
-    if (!volumeHeld) await TrackPlayer.setVolume(g);
+  ++prepareToken;
+  await withQueue(async () => {
+    prepared = null;
+    await TrackPlayer.removeUpcomingTracks().catch(() => {});
   });
 }
 
@@ -193,6 +129,7 @@ export async function setupAudio(): Promise<void> {
       Capability.Pause,
       Capability.SkipToNext,
       Capability.SkipToPrevious,
+      Capability.SeekTo,
       NOTIFICATION_LIKE,
       NOTIFICATION_DISLIKE,
       NOTIFICATION_DOWNLOAD,
@@ -281,10 +218,12 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
   ]);
 }
 
-function toRntp(item: QueueItem, url: string): RntpTrack {
+function toRntp(item: QueueItem, url: string, gain: number): RntpTrack {
   return {
     id: item.uid,
     url,
+    // Yerel yama okur (patches/): öğe çalmaya geçtiği anda, ses duyulmadan uygulanır.
+    gain,
     title: item.title,
     artist: item.artist,
     // Bildirim ve kilit ekranı bu görseli büyütüyor → yüksek çözünürlük iste.
@@ -302,8 +241,25 @@ export async function startItem(
   opts: { startMs?: number; autoplay?: boolean } = {}
 ): Promise<boolean> {
   const mine = ++loadToken;
-  prepared = null;
+  const pausesBefore = pauseCount();
+  ++prepareToken;
+  try {
+    return await load(item, opts, mine, pausesBefore);
+  } catch (e) {
+    // Aynı parça yeniden denenirken eski denemenin hatası gelirse yenisini bozmasın.
+    if (mine !== loadToken) return false;
+    throw e;
+  }
+}
+
+async function load(
+  item: QueueItem,
+  opts: { startMs?: number; autoplay?: boolean },
+  mine: number,
+  pausesBefore: number
+): Promise<boolean> {
   await setupAudio();
+  const gainReady = startGain(item);
   const { url, local } = await withTimeout(sourceFor(item), 20_000, "adres çözümü");
   if (mine !== loadToken) return false;
   // Yer tutucu (başlıksız) parça: bildirim boş kalmasın, çözümden gelen adı kullan.
@@ -312,58 +268,79 @@ export async function startItem(
     const info = await resolveCached(item.sourceId).catch(() => null);
     if (info?.title) shown = { ...item, title: info.title, artist: info.artist, thumbnail: info.thumbnail ?? item.thumbnail };
   }
-  await TrackPlayer.reset();
-  await TrackPlayer.add(toRntp(shown, url));
-  loadedUid = item.uid;
-  await applyLoudness(item);
-  if (opts.startMs && opts.startMs > 0) await TrackPlayer.seekTo(opts.startMs / 1000);
-  if (mine !== loadToken) return false;
-  if (opts.autoplay === false) await TrackPlayer.pause();
+  const gain = await gainReady();
+  const started = await withQueue(async () => {
+    if (mine !== loadToken) return false;
+    prepared = null;
+    await TrackPlayer.reset();
+    await TrackPlayer.add(toRntp(shown, url, gain));
+    loadedUid = item.uid;
+    if (opts.startMs && opts.startMs > 0) await TrackPlayer.seekTo(opts.startMs / 1000);
+    return mine === loadToken;
+  });
+  if (!started) return false;
+  // Yüklenirken duraklatıldıysa (tuş, uyku) parça hazır bekler, çalmaya başlamaz.
+  const autoplay = opts.autoplay !== false && pauseCount() === pausesBefore;
+  if (!autoplay) await TrackPlayer.pause();
   else {
     // `reset()` "durdu" olayı üretip bekçinin niyetini düşürebiliyor; parça hiç
     // "çalıyor"a geçmezse (takılma) bekçi devre dışı kalırdı → niyet burada tazelenir.
     setWantPlaying(true);
     await TrackPlayer.play();
   }
-  console.log(`[audio] ${opts.autoplay === false ? "hazır" : "çalıyor"}: ${item.title} (${local ? "yerel dosya" : "akış"})`);
+  console.log(`[audio] ${autoplay ? "çalıyor" : "hazır"}: ${item.title} (${local ? "yerel dosya" : "akış"}, kazanç ${gain.toFixed(2)})`);
   return true;
 }
 
 /**
  * Sıradaki öğeyi track-player kuyruğuna ekler (boşluksuz geçiş için).
  * `null` → sıradaki yok (liste sonu, uyku "şarkı bitince", tekrar-tek).
+ * Son istek geçerlidir: `null` da bekleyen hazırlığı iptal eder.
  */
 export async function prepareUpcoming(next: { item: QueueItem; index: number } | null): Promise<void> {
-  const mine = loadToken;
+  const mine = ++prepareToken;
   const owner = loadedUid;
   if (!owner) return;
+  const stale = () => mine !== prepareToken || loadedUid !== owner;
   try {
     if (!next) {
-      if (prepared) {
+      await withQueue(async () => {
+        if (stale()) return;
         prepared = null;
         await TrackPlayer.removeUpcomingTracks();
-      }
+      });
       return;
     }
     if (prepared?.uid === next.item.uid) {
       prepared = { uid: next.item.uid, index: next.index };
       return;
     }
+    const gainReady = startGain(next.item);
     const { url } = await withTimeout(sourceFor(next.item), 20_000, "sıradaki adres");
-    // Bu arada parça değiştiyse eski hazırlığı ekleme.
-    if (mine !== loadToken || loadedUid !== owner) return;
-    // Önce EKLE, sonra eskiyi çıkar: arada çalan biterse kuyruk boş kalıp yavaş
-    // yola (kuyruk sonu → yeniden yükleme, 2-3 sn sessizlik) düşmesin.
-    await TrackPlayer.add(toRntp(next.item, url));
-    const queue = await TrackPlayer.getQueue();
-    const active = await TrackPlayer.getActiveTrackIndex();
-    const stale = queue
-      .map((t, i) => ({ id: t.id as string, i }))
-      .filter(({ id, i }) => i > (active ?? 0) && id !== next.item.uid)
-      .map(({ i }) => i);
-    if (stale.length) await TrackPlayer.remove(stale);
-    prepared = { uid: next.item.uid, index: next.index };
-    console.log(`[audio] sıradaki hazır: ${next.item.title}`);
+    if (stale()) return;
+    const gain = await gainReady();
+    await withQueue(async () => {
+      if (stale()) return;
+      const before = prepared;
+      // Geçiş olayı `add`'in hemen ardından gelebilir → sahiplik önce yazılır.
+      prepared = { uid: next.item.uid, index: next.index };
+      try {
+        // Önce EKLE, sonra eskiyi çıkar: arada çalan biterse kuyruk boş kalıp yavaş
+        // yola (kuyruk sonu → yeniden yükleme, 2-3 sn sessizlik) düşmesin.
+        await TrackPlayer.add(toRntp(next.item, url, gain));
+      } catch (e) {
+        prepared = before;
+        throw e;
+      }
+      const queue = await TrackPlayer.getQueue();
+      const active = await TrackPlayer.getActiveTrackIndex();
+      const old = queue
+        .map((t, i) => ({ id: t.id as string, i }))
+        .filter(({ id, i }) => i > (active ?? 0) && id !== next.item.uid)
+        .map(({ i }) => i);
+      if (old.length) await TrackPlayer.remove(old);
+      console.log(`[audio] sıradaki hazır: ${next.item.title}`);
+    });
   } catch (e) {
     // Sessiz: sıra gelince normal yoldan yeniden denenir.
     console.warn("[audio] sıradaki hazırlanamadı:", e instanceof Error ? e.message : e);
@@ -371,20 +348,23 @@ export async function prepareUpcoming(next: { item: QueueItem; index: number } |
 }
 
 /** Kullanıcı "sonraki"ye bastı ve sıradaki zaten hazır → anında geç. */
-export async function skipToPrepared(): Promise<boolean> {
-  if (!prepared) return false;
-  const uid = prepared.uid;
-  const q = await TrackPlayer.getQueue();
-  const idx = q.findIndex((t) => t.id === uid);
-  if (idx < 0) {
-    prepared = null;
-    return false;
-  }
-  ++loadToken;
-  expectSkip = uid;
-  await TrackPlayer.skip(idx);
-  await TrackPlayer.play();
-  return true;
+export function skipToPrepared(): Promise<boolean> {
+  return withQueue(async () => {
+    if (!prepared) return false;
+    const uid = prepared.uid;
+    const q = await TrackPlayer.getQueue();
+    const idx = q.findIndex((t) => t.id === uid);
+    if (idx < 0) {
+      prepared = null;
+      return false;
+    }
+    ++loadToken;
+    ++prepareToken;
+    expectSkip = uid;
+    await TrackPlayer.skip(idx);
+    await TrackPlayer.play();
+    return true;
+  });
 }
 
 /** `skipToPrepared` kaynaklı geçişi doğal bitişten ayırmak için. */
@@ -403,13 +383,21 @@ export async function adoptActive(uid: string): Promise<void> {
   loadedUid = uid;
   prepared = null;
   ++loadToken;
-  try {
+  ++prepareToken;
+  await withQueue(async () => {
+    if (loadedUid !== uid) return;
     const q = await TrackPlayer.getQueue();
     const idx = q.findIndex((t) => t.id === uid);
     if (idx > 0) await TrackPlayer.remove(Array.from({ length: idx }, (_, i) => i));
-  } catch (e) {
-    console.warn("[audio] eski parça kuyruktan atılamadı:", e);
-  }
+  }).catch((e) => console.warn("[audio] eski parça kuyruktan atılamadı:", e));
+}
+
+/** Eşitleme ayarı değişti: çalanı hemen, sıradakini yeniden hazırlayarak güncelle. */
+export async function refreshGain(item: QueueItem): Promise<void> {
+  if (loadedUid !== item.uid) return;
+  const gain = await startGain(item)();
+  if (loadedUid === item.uid) Extractor.setCurrentGain(item.uid, gain);
+  await dropPrepared();
 }
 
 /** Adres reddedildi (403/süresi doldu): önbelleği boşalt, aynı yerden yeniden bağlan. */
@@ -420,6 +408,7 @@ export async function reloadCurrent(item: QueueItem, positionMs: number): Promis
 
 export function markUnloaded(): void {
   ++loadToken;
+  ++prepareToken;
   loadedUid = null;
   prepared = null;
 }

@@ -2,7 +2,7 @@ import * as Network from "expo-network";
 import TrackPlayer, { State } from "react-native-track-player";
 import { create } from "zustand";
 
-import { setWantPlaying } from "../audio/keepAlive";
+import { setWantPlaying } from "../audio/intent";
 import * as engine from "../audio/player";
 import { useSleepTimer } from "../audio/sleepTimer";
 import { prewarmUrls } from "../audio/urlCache";
@@ -18,6 +18,7 @@ import { PREF_MORE, setArtistPref } from "../lib/prefs";
 import { getProfile, noteListen as noteListInListen } from "../lib/playlistProfile";
 import { isRealPlaylist, recommendFor } from "../lib/playlistRadio";
 import { snoozedCores } from "../lib/snooze";
+import { whenOnline } from "../lib/whenOnline";
 import { newerResumePosition } from "../lib/resumePos";
 import { onRelinked } from "../lib/relink";
 import { onMetaFilled } from "../lib/repairTracks";
@@ -29,6 +30,7 @@ import {
   type Recommendation,
 } from "../lib/recommender";
 import type { QueueItem, RepeatMode, ShuffleMode, Track } from "../types";
+import { decideNext, spreadByArtist, weightedShuffle } from "./queueLogic";
 import { useDownloadStore } from "./useDownloadStore";
 import { useSettingsStore } from "./useSettingsStore";
 import { useToastStore } from "./useToastStore";
@@ -145,8 +147,6 @@ let lastPrevAt = 0;
 let skipMoodOnce = false;
 let consecutiveErrors = 0;
 let loadingSince = 0;
-/** Karışık modda sıradaki önceden seçilir: hazırlanan parça ile "sonraki" aynı olsun. */
-let plannedShuffle: { uid: string; index: number } | null = null;
 /** Karışık açılmadan önceki sıra (uid'ler) — kapanınca geri dönülür. */
 let preShuffleOrder: string[] | null = null;
 
@@ -204,44 +204,6 @@ function toItem(t: QueueSource, playlistId?: string): QueueItem {
 
 function toRecItem(r: Recommendation, playlistId: string): QueueItem {
   return { ...toItem(r, playlistId), isRecommendation: true };
-}
-
-/** Bağlantı geri gelince bir kez çağır (bekleyen tek dinleyici; yenisi eskisinin yerini alır). */
-let onlineSub: { remove: () => void } | null = null;
-let onlineTimer: ReturnType<typeof setTimeout> | null = null;
-/**
- * Bağlantı gelince (ya da en geç 20 sn sonra) bekleyen işleri çalıştır.
- * ⛔ BUG'DI: tek geri çağrı tutuluyordu — aynı anda iki iş beklerse (çalan parça +
- * radyo beslemesi) ikincisi birincisini SİLİYOR, bağlantı gelince şarkı hiç
- * sürmüyordu. Artık bekleyenler listede, hepsi bir kez çalışır.
- */
-const onlineWaiters: (() => void)[] = [];
-function whenOnline(fn: () => void): void {
-  onlineWaiters.push(fn);
-  if (onlineSub || onlineTimer) return;
-  const fire = (delay: number) => {
-    onlineSub?.remove();
-    onlineSub = null;
-    if (onlineTimer) clearTimeout(onlineTimer);
-    onlineTimer = null;
-    const fns = onlineWaiters.splice(0);
-    setTimeout(() => {
-      for (const f of fns) {
-        try {
-          f();
-        } catch (e) {
-          console.warn("[player] bağlantı sonrası iş başarısız:", e);
-        }
-      }
-    }, delay);
-  };
-  onlineSub = Network.addNetworkStateListener((st) => {
-    // Bağlantı "var" dendiği anda DNS henüz hazır olmayabiliyor — kısa pay.
-    if (st.isConnected && st.isInternetReachable !== false) fire(1500);
-  });
-  // Ağ durumu değişmeden de düzelebilir (Wi-Fi bağlı ama DNS/internet yoktu):
-  // 20 sn'de bir yeniden dene; hâlâ yoksa hata yolu yeniden bekletir.
-  onlineTimer = setTimeout(() => fire(0), 20_000);
 }
 
 /** Art arda çok hatada sıradakini denemeden önce bekleme. */
@@ -330,26 +292,25 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
   /** Sıradaki öğenin konumu — "sonraki" ile boşluksuz hazırlık AYNI kararı versin. */
   function planNext(): { index: number } | "refill" | "stop" {
     const { queue, index, shuffleMode, repeat, radioActive, current } = get();
-    if (!queue.length) return "stop";
     // ⛔ BUG'DI (masaüstü v1.9.6'da düzeltildi): karışık modda her "sonraki"
     // RASTGELE İNDEKSE atlıyordu → aynı şarkı tekrar geliyor, bazıları hiç
     // çalmıyordu. Artık kuyruk karışık açılınca BİR KEZ karıştırılır ve SIRAYLA
     // çalınır; liste bitince (tekrar açıksa) yeniden karıştırılır.
-    const nextIdx = index + 1;
-    if (nextIdx < queue.length) return { index: nextIdx };
-    if (repeat === "all") {
-      if (shuffleMode === "shuffle" && !radioActive && current && queue.length > 2) {
-        const others = shuffleArray(queue.filter((i) => i.uid !== current.uid));
-        set({ queue: [current, ...others], index: 0 });
-        return { index: 1 };
-      }
-      return { index: 0 };
+    const plan = decideNext({
+      length: queue.length,
+      index,
+      repeat,
+      radioActive,
+      behavior: useSettingsStore.getState().queueEndBehavior,
+      recsAllowed: recsAllowed(),
+    });
+    if (plan !== "wrap") return plan;
+    if (shuffleMode === "shuffle" && !radioActive && current && queue.length > 2) {
+      const others = shuffleArray(queue.filter((i) => i.uid !== current.uid));
+      set({ queue: [current, ...others], index: 0 });
+      return { index: 1 };
     }
-    if (radioActive) return "refill";
-    const behavior = useSettingsStore.getState().queueEndBehavior;
-    if (behavior === "repeat") return { index: 0 };
-    if (behavior === "recommend" && recsAllowed()) return "refill";
-    return "stop";
+    return { index: 0 };
   }
 
   /** Sıradakini track-player kuyruğuna koy (boşluksuz geçiş). */
@@ -387,7 +348,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
   async function startAt(index: number, opts: { startMs?: number; autoplay?: boolean } = {}): Promise<void> {
     const item = get().queue[index];
     if (!item) return;
-    plannedShuffle = null;
     loadingSince = Date.now();
     // Bekçi (keepAlive) "kullanıcı çalmak istiyor"u bilsin — yükleme takılırsa kurtarır.
     if (opts.autoplay !== false) setWantPlaying(true);
@@ -877,7 +837,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const state = (await TrackPlayer.getPlaybackState()).state;
       if (state === State.Playing || state === State.Buffering || state === State.Loading) {
         setWantPlaying(false);
-        await engine.pauseWithFade();
+        await TrackPlayer.pause(); // ses geçişi yerelde (MusicService.pause)
       } else {
         // Oynatıcı hata/son durumundaysa play() sessizce hiçbir şey yapmaz.
         if (state === State.Error || state === State.Ended || state === State.None) {
@@ -886,7 +846,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           return;
         }
         setWantPlaying(true);
-        await engine.playWithFade();
+        await TrackPlayer.play();
       }
     },
 
@@ -923,7 +883,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const target = get().queue[plan.index];
       const prepared = engine.preparedNext();
       if (prepared && prepared.uid === target?.uid) {
-        plannedShuffle = null;
         set({ index: plan.index, current: target, error: null, pendingStartMs: 0 });
         if (await engine.skipToPrepared()) return; // olay işleyici afterStart'ı çağırır
       }
@@ -975,14 +934,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     clearUpcoming: () => {
       const { queue, index } = get();
       set({ queue: queue.slice(0, index + 1) });
-      plannedShuffle = null;
       prepareNext();
     },
 
     reshuffleUpcoming: () => {
       const { queue, index } = get();
       set({ queue: [...queue.slice(0, index + 1), ...shuffleArray(queue.slice(index + 1))] });
-      plannedShuffle = null;
       prepareNext();
     },
 
@@ -1033,7 +990,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           shuffleMode: "off",
         });
       }
-      plannedShuffle = null;
       prepareNext();
     },
 
@@ -1181,8 +1137,8 @@ export async function onAdvancedTo(uid: string, natural: { positionMs: number; d
     usePlayerStore.setState({ index: idx, current: st.queue[idx], error: null, pendingStartMs: 0 });
   }
   await engine.adoptActive(uid);
-  const item = usePlayerStore.getState().queue[idx];
-  if (item) await engine.applyLoudness(item);
+  // Beklerken kullanıcı başka parçaya geçmiş ya da kuyruk değişmiş olabilir.
+  if (usePlayerStore.getState().current?.uid !== uid) return;
   usePlayerStore.setState({ loading: false });
   finishStart();
 }
@@ -1214,6 +1170,10 @@ useSettingsStore.subscribe((s, prev) => {
   if (s.queueEndBehavior !== prev.queueEndBehavior || s.recEnabled !== prev.recEnabled) {
     usePlayerStore.getState().refreshUpcoming();
   }
+  if (s.normalizeVolume !== prev.normalizeVolume) {
+    const { current, refreshUpcoming } = usePlayerStore.getState();
+    if (current) void engine.refreshGain(current).then(refreshUpcoming);
+  }
 });
 
 /** Kuyruk ilerlemeden biten parçanın dinlemesini yaz ("şarkı bitince dur"). */
@@ -1226,31 +1186,6 @@ export function recordEndedPlay(positionMs: number, durationMs: number): void {
 function recsAllowed(): boolean {
   const s = useSettingsStore.getState();
   return s.recEnabled && (s.recYouTube || s.recLibrary);
-}
-
-/**
- * Karma ağırlıklı karıştırma — masaüstüyle AYNI formül: ağırlık = 1 + karma*0.6
- * (taban 0.12), sıra anahtarı `-ln(rastgele)/ağırlık`. Yüksek karma SIK ama
- * garanti değil; downvote'lu parça listede kalır, arkaya düşer.
- */
-function weightedShuffle<T extends { karma?: number }>(tracks: T[]): T[] {
-  return tracks
-    .map((t) => ({ t, key: -Math.log(Math.random() || 1e-9) / Math.max(0.12, 1 + (t.karma ?? 0) * 0.6) }))
-    .sort((a, b) => a.key - b.key)
-    .map((x) => x.t);
-}
-
-/** Arka arkaya AYNI sanatçı gelmesin (masaüstü `spreadByArtist`). */
-function spreadByArtist<T extends { artist: string }>(items: T[]): T[] {
-  const out = [...items];
-  for (let i = 1; i < out.length; i++) {
-    if (out[i].artist && out[i].artist === out[i - 1].artist) {
-      let j = i + 1;
-      while (j < out.length && out[j].artist === out[i - 1].artist) j++;
-      if (j < out.length) [out[i], out[j]] = [out[j], out[i]];
-    }
-  }
-  return out;
 }
 
 function seedArtistsOf(recs: Recommendation[]): string[] {

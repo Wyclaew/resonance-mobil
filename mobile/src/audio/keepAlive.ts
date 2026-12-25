@@ -4,6 +4,7 @@ import { batteryRestricted, requestBatteryExemption } from "../lib/battery";
 import { t } from "../lib/i18n.mobile";
 import { suppressMoodSignal, usePlayerStore } from "../store/usePlayerStore";
 import { useToastStore } from "../store/useToastStore";
+import { noteSystemPause, setWantPlaying, wantsPlayback } from "./intent";
 import * as engine from "./player";
 
 /**
@@ -31,8 +32,6 @@ const LOADING_STALL_MS = 45_000;
 let loadingSince = 0;
 
 let installed = false;
-/** Kullanıcının niyeti: çalsın mı? Duraklatma tuşları false yapar. */
-let wantPlaying = false;
 let since = { state: "" as string, at: 0 };
 let lastPos = { uid: "", pos: -1, at: 0 };
 /**
@@ -43,16 +42,6 @@ let lastPos = { uid: "", pos: -1, at: 0 };
 const STALL_FORGET_MS = 10 * 60 * 1000;
 let stall = { uid: "", n: 0, at: 0 };
 
-/** Kullanıcı (ya da uyku zamanlayıcısı) bilerek duraklattı / çalmaya başlattı. */
-export function setWantPlaying(v: boolean): void {
-  wantPlaying = v;
-}
-
-/** Kullanıcı şu an çalmak istiyor mu? (kuyruk sonu kurtarması okur) */
-export function wantsPlayback(): boolean {
-  return wantPlaying;
-}
-
 export function installKeepAlive(): void {
   if (installed) return;
   installed = true;
@@ -61,15 +50,15 @@ export function installKeepAlive(): void {
     const prev = since.state;
     since = { state: String(state), at: Date.now() };
     if (state === State.Playing) {
-      wantPlaying = true;
+      setWantPlaying(true);
       nudgeBatteryOnce();
       return;
     }
     // Biz duraklatmadık ama durdu: sistem kararı (kulaklık, ses odağı). Kayda geç.
-    if (wantPlaying && (state === State.Paused || state === State.Stopped) && prev === State.Playing) {
+    if (wantsPlayback() && (state === State.Paused || state === State.Stopped) && prev === State.Playing) {
       const cur = usePlayerStore.getState().current;
       console.log(`[audio] sistem duraklattı (kulaklık/başka uygulama?): ${cur?.title ?? "?"}`);
-      wantPlaying = false;
+      noteSystemPause();
     }
   });
 
@@ -82,12 +71,13 @@ export function installKeepAlive(): void {
     );
   });
 
+  // Arka planda çalışması `intent.ts` → `awake.ts` görevine bağlı.
   setInterval(() => void tick(), CHECK_MS);
 }
 
 async function tick(): Promise<void> {
   try {
-    if (!wantPlaying) return;
+    if (!wantsPlayback()) return;
     const st = usePlayerStore.getState();
     const cur = st.current;
     // "Yükleniyor"da asılı kalma: 45 sn'den uzun sürerse aynı parçayı yeniden başlat

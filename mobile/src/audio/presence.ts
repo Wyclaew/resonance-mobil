@@ -1,6 +1,7 @@
 import TrackPlayer, { Event, State } from "react-native-track-player";
 import { AppState } from "react-native";
 
+import { isDbReplacing } from "../lib/db";
 import { publishDeviceQueue } from "../lib/deviceQueue";
 import { publishNowPlaying } from "../lib/nowPlaying";
 import { saveResumePosition } from "../lib/resumePos";
@@ -115,6 +116,8 @@ function resumeBody(): string | null {
 async function publish(positionMs: number, force: boolean): Promise<void> {
   const st = usePlayerStore.getState();
   if (!st.current) return;
+  // Yedekten dönüş sürerken yazma: bekleyen kayıt, geri yüklenen "kaldığın yer"i ezerdi.
+  if (isDbReplacing()) return;
   const now = Date.now();
   // İlerleme olaylarının çoğu burada biter (köprü çağrısı yapılmadan). now_playing /
   // device_queue zaten kendi 15/20 sn kısıtlarını uyguluyor.

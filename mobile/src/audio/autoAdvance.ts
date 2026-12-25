@@ -3,7 +3,8 @@ import TrackPlayer, { Event, State } from "react-native-track-player";
 import { t } from "../lib/i18n.mobile";
 import { onAdvancedTo, recordEndedPlay, suppressMoodSignal, usePlayerStore } from "../store/usePlayerStore";
 import { useToastStore } from "../store/useToastStore";
-import { setWantPlaying, wantsPlayback } from "./keepAlive";
+import { shouldResume } from "./earlyEnd";
+import { setWantPlaying, wantsPlayback } from "./intent";
 import * as engine from "./player";
 import { invalidateUrl } from "./urlCache";
 import { useSleepTimer } from "./sleepTimer";
@@ -19,21 +20,12 @@ import { useSleepTimer } from "./sleepTimer";
  * doğrulanır: konum süreye yakın değilse aynı parça kaldığı saniyeden bağlanır.
  */
 
-/** Bitişi gerçek saymak için gereken yakınlık (saniye). */
-const END_TOLERANCE = 6;
-/** Aynı parçada en fazla bu kadar "erken bitti → yeniden bağlan" (sonsuz döngü olmasın). */
-const MAX_RESUMES = 3;
-
 let installed = false;
-const resumes = new Map<string, number>();
 /** Hata sonrası taze adresle yeniden bağlanma zamanı (parça başına). */
 const lastReload = new Map<string, number>();
 
 function earlyEnd(uid: string, position: number, duration: number): boolean {
-  if (!(duration > 0) || position >= duration - END_TOLERANCE) return false;
-  const n = (resumes.get(uid) ?? 0) + 1;
-  resumes.set(uid, n);
-  if (n > MAX_RESUMES) return false;
+  if (!shouldResume(uid, position, duration)) return false;
   console.warn(`[audio] kaynak erken bitti (${position.toFixed(0)}/${duration.toFixed(0)} sn) — yeniden bağlanılıyor`);
   return true;
 }

@@ -5,6 +5,8 @@ import "expo-router/entry";
 
 import TrackPlayer from "react-native-track-player";
 
+import { registerAwakeTask } from "./src/audio/awake";
 import { PlaybackService } from "./src/audio/service";
 
 TrackPlayer.registerPlaybackService(() => PlaybackService);
+registerAwakeTask();

@@ -26,6 +26,8 @@ repositories {
 }
 
 dependencies {
+  // Uyku, oy geri bildirimi ve arka plan görevi çalma servisinin içinde (patches/).
+  implementation project(':react-native-track-player')
   // ⭐ Ses yolu: NewPipeExtractor (Faz 0'da ÖLÇÜLDÜ, docs/FAZ0-SES-YOLU.md).
   // yt-dlp Android'e gömülemediği için çıkarım burada yapılır.
   implementation 'com.github.TeamNewPipe:NewPipeExtractor:v0.26.5'

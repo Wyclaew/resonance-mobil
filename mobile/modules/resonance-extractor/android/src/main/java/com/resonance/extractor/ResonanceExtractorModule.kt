@@ -1,5 +1,6 @@
 package com.resonance.extractor
 
+import com.doublesymmetry.trackplayer.service.ResonanceControl
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import kotlinx.coroutines.Dispatchers
@@ -175,6 +176,23 @@ class ResonanceExtractorModule : Module() {
             val ctx = appContext.reactContext ?: return@Function true
             val pm = ctx.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
             pm.isIgnoringBatteryOptimizations(ctx.packageName)
+        }
+
+        // ── Çalma servisine köprü (ResonanceControl, patches/) ──────────────
+        Function("setSleepTimer") { durationMs: Double, fadeMs: Double ->
+            ResonanceControl.setSleepTimer(durationMs.toLong(), fadeMs.toLong())
+        }
+        Function("setVoteState") { trackId: String, direction: Int?, note: String?, noteMs: Double ->
+            ResonanceControl.setVoteState(trackId, direction, note, noteMs.toLong())
+        }
+        Function("setCurrentGain") { trackId: String, gain: Double ->
+            ResonanceControl.setCurrentGain(trackId, gain.toFloat())
+        }
+        Function("startHeadlessTask") { taskKey: String ->
+            appContext.reactContext?.let { ResonanceControl.startHeadlessTask(it, taskKey) } ?: false
+        }
+        Function("holdCpu") { ms: Double ->
+            appContext.reactContext?.let { ResonanceControl.holdCpu(it, ms.toLong()) }
         }
 
         /** YouTube'un parça başına ses yüksekliği ölçümü (LUFS). */

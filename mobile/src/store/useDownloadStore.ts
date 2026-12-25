@@ -1,7 +1,11 @@
 import * as Network from "expo-network";
 import { create } from "zustand";
 
+import * as Extractor from "../../modules/resonance-extractor";
+import { holdAwake } from "../audio/awake";
 import {
+  currentSourceId,
+  DownloadCancelledError,
   downloadTrack,
   downloadedIds,
   isNetworkError,
@@ -10,6 +14,7 @@ import {
   removeDownload,
 } from "../lib/downloads";
 import { t } from "../lib/i18n.mobile";
+import { premeasure } from "../lib/loudness";
 import { getMobileSettings } from "../lib/mobileSettings";
 import { shortReason, unavailableKind } from "../lib/relink";
 import type { Track } from "../types";
@@ -72,6 +77,10 @@ interface PendingItem {
   speculative: boolean;
 }
 const pending: PendingItem[] = [];
+/** Şu an inen iş. `item` sonradan kalıcıya yükseltilebilir; `ctl` iptal eder. */
+let active: { item: PendingItem; ctl: AbortController; done: Promise<void> } | null = null;
+/** İndirme sürerken ekran kapanırsa JS zamanlayıcıları ve işlemci dursun istemiyoruz. */
+const CPU_HOLD_MS = 5 * 60_000;
 /** Ağ/Wi-Fi bekleyen işler. */
 const parked: PendingItem[] = [];
 let listening = false;
@@ -143,17 +152,18 @@ export const useDownloadStore = create<DownloadState>((set, get) => {
   async function drain(): Promise<void> {
     if (running) return;
     running = true;
+    holdAwake("download", true);
     let wifiWarned = false;
     try {
       while (pending.length) {
         const item = pending.shift()!;
-        const { track, permanent, speculative } = item;
+        const { track } = item;
 
         // ⭐ Veri kotası: varsayılan olarak yalnız Wi-Fi'da (MOBILE.md §1).
         // Ön indirme HER ZAMAN yalnız Wi-Fi'da ve beklemeye alınmaz (kullanıcı istemedi).
         const net = await Network.getNetworkStateAsync();
         const onWifi = net.type === Network.NetworkStateType.WIFI;
-        if (speculative && !onWifi) {
+        if (item.speculative && !onWifi) {
           forget(track.id); // kullanıcı istemedi: iz bırakma (satırda uyarı ikonu çıkmasın)
           continue;
         }
@@ -168,9 +178,15 @@ export const useDownloadStore = create<DownloadState>((set, get) => {
 
         update(track.id, { status: "running", progress: 0, error: undefined });
         let lastTick = 0;
+        Extractor.holdCpu(CPU_HOLD_MS);
+        const ctl = new AbortController();
+        let finished = () => {};
+        active = { item, ctl, done: new Promise<void>((r) => (finished = r)) };
         try {
           await downloadTrack(track, {
-            permanent,
+            // İnerken "İndir"e basılırsa `item` kalıcıya yükselir → bitişte okunur.
+            permanent: () => item.permanent,
+            signal: ctl.signal,
             quality: useSettingsStore.getState().audioQuality,
             onProgress: (p) => {
               // İlerlemeyi saniyede ~4 kez yay: her MB'de store güncellemek listeyi yoruyor.
@@ -182,19 +198,23 @@ export const useDownloadStore = create<DownloadState>((set, get) => {
           });
           update(track.id, { status: "done", progress: 1 });
           autoRetries.delete(track.id);
-          if (permanent) set((s) => ({ downloaded: new Set(s.downloaded).add(track.id) }));
+          if (item.permanent) set((s) => ({ downloaded: new Set(s.downloaded).add(track.id) }));
+          // Kazanç şimdi ölçülsün: sonradan çevrimdışı çalınca eşitleme tahmine kalmasın.
+          void currentSourceId(track.id).then((id) => premeasure(track.id, id ?? track.sourceId));
           // Kota aşıldıysa en eski GEÇİCİ önbellek dosyaları budanır; indirilenler korunur.
           const limit = useSettingsStore.getState().cacheLimitGb * 1024 * 1024 * 1024;
           const { removed } = await pruneCache(limit);
           if (removed) console.log(`[indirme] LRU budama: ${removed} dosya silindi`);
         } catch (e) {
-          if (!speculative && isNetworkError(e)) {
+          // Kullanıcı kaldırdı: iz ve uyarı bırakma, `remove()` gerisini temizler.
+          if (e instanceof DownloadCancelledError) continue;
+          if (!item.speculative && isNetworkError(e)) {
             // Bağlantı koptu: iş kaybolmasın, ağ gelince kaldığı yerden sürer.
             console.warn(`[indirme] ${track.title}: ağ bekleniyor (${errorText(e)})`);
             park(item, t("m.dl.waitingNetwork"));
             continue;
           }
-          if (speculative) {
+          if (item.speculative) {
             forget(track.id);
             console.warn(`[önden indirme] ${track.title}: ${errorText(e)}`);
             continue;
@@ -218,10 +238,14 @@ export const useDownloadStore = create<DownloadState>((set, get) => {
           if (scheduleRetry(item, reason)) continue;
           update(track.id, { status: "failed", error: reason, needsPick: false });
           useToastStore.getState().show(`${t("toast.downloadFailed", { title: track.title })} — ${reason}`, "error");
+        } finally {
+          active = null;
+          finished();
         }
       }
     } finally {
       running = false;
+      holdAwake("download", false);
     }
   }
 
@@ -248,7 +272,12 @@ export const useDownloadStore = create<DownloadState>((set, get) => {
       const existing = get().jobs[track.id];
       if (existing && (existing.status === "running" || existing.status === "queued" || existing.status === "waiting")) {
         // Spekülatif iş bekliyorsa ve kullanıcı açıkça istediyse kalıcıya yükselt.
-        const p = pending.find((x) => x.track.id === track.id) ?? parked.find((x) => x.track.id === track.id);
+        // ⛔ BUG'DI: inmekte olan iş `pending`'den çıkmış olduğu için bulunamıyor,
+        // "İndir" isteği kayboluyor, dosya geçici kalıp budanıyordu.
+        const p =
+          pending.find((x) => x.track.id === track.id) ??
+          parked.find((x) => x.track.id === track.id) ??
+          (active?.item.track.id === track.id ? active.item : undefined);
         if (p && permanent) {
           p.permanent = true;
           p.speculative = false;
@@ -274,6 +303,17 @@ export const useDownloadStore = create<DownloadState>((set, get) => {
     },
 
     remove: async (trackId) => {
+      // ⛔ BUG'DI: süren iş iptal edilmiyordu; kaldırılan parça bitince geri geliyordu.
+      for (const list of [pending, parked]) {
+        const at = list.findIndex((p) => p.track.id === trackId);
+        if (at >= 0) list.splice(at, 1);
+      }
+      autoRetries.delete(trackId);
+      if (active?.item.track.id === trackId) {
+        const { ctl, done } = active;
+        ctl.abort();
+        await done; // dosya hâlâ yazılırken silme
+      }
       await removeDownload(trackId);
       set((s) => {
         const downloaded = new Set(s.downloaded);
