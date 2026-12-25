@@ -1,0 +1,108 @@
+import assert from "node:assert/strict";
+import test, { beforeEach } from "node:test";
+
+import { eng } from "./stubs/engine.mjs";
+import { plays } from "./stubs/history.mjs";
+import { tp } from "./stubs/track-player.mjs";
+import { DISCOVERY_ID, onAdvancedTo, usePlayerStore as S } from "../src/store/usePlayerStore.ts";
+import { decideNext } from "../src/store/queueLogic.ts";
+
+const tracks = (n) =>
+  Array.from({ length: n }, (_, i) => ({
+    id: `t${i}`, source: "youtube", sourceId: `s${i}`, title: `T${i}`, artist: `A${i}`, durationMs: 200_000,
+  }));
+
+beforeEach(() => {
+  eng.started.length = 0;
+  plays.length = 0;
+  Object.assign(eng, { fail: null, loaded: null, onAdopt: null });
+  tp.position = 0;
+  S.setState({
+    queue: [], current: null, index: -1, shuffleMode: "off", repeat: "off",
+    radioActive: false, radioPlaylistId: null, savedDiscovery: null,
+  });
+});
+
+test("karışık her şarkıyı tam bir kez çalar", async () => {
+  const list = tracks(20);
+  await S.getState().playNow(list[3], list, "L");
+  S.getState().cycleShuffle();
+  for (let i = 0; i < 19; i++) await S.getState().next("ended");
+  assert.equal(new Set(eng.started).size, 20);
+  assert.equal(eng.started.length, 20);
+});
+
+test("önden hazırlanan parça ile \"sonraki\" aynıdır", async () => {
+  const list = tracks(5);
+  await S.getState().playNow(list[0], list);
+  const prepared = eng.prepared.id;
+  await S.getState().next();
+  assert.equal(S.getState().current.id, prepared);
+});
+
+test("\"sonraki\" dinlemeyi yazar, kısa gezinme yazmaz", async () => {
+  const list = tracks(4);
+  await S.getState().playNow(list[0], list);
+  tp.position = 50;
+  await S.getState().next();
+  assert.equal(plays[0].ms, 50_000);
+  tp.position = 4;
+  await S.getState().jumpTo(3);
+  assert.equal(plays.length, 1);
+});
+
+test("yalıtılmış liste dinlemesi genel zevke \"filter\" bağlamıyla gider", async () => {
+  const list = tracks(2);
+  await S.getState().playNow(list[0], list, "L");
+  tp.position = 60;
+  await S.getState().next();
+  assert.equal(plays[0].context, "filter");
+});
+
+test("liste açmak Keşfet'i kenara koyar", async () => {
+  const list = tracks(6);
+  S.setState({
+    queue: list.map((t, i) => ({ ...t, uid: `u${i}` })), current: { ...list[2], uid: "u2" }, index: 2,
+    radioActive: true, radioPlaylistId: DISCOVERY_ID,
+  });
+  eng.loaded = "u2";
+  tp.position = 33;
+  await S.getState().playNow(list[0], list, "L");
+  const saved = S.getState().savedDiscovery;
+  assert.equal(saved.index, 2);
+  assert.equal(saved.positionMs, 33_000);
+});
+
+test("çalınamayan parça atlanır, müzik sürer", async () => {
+  const list = tracks(4);
+  eng.fail = (item) => item.id === "t1";
+  await S.getState().playNow(list[0], list);
+  await S.getState().next();
+  assert.equal(S.getState().current.id, "t2");
+});
+
+test("geçiş işlenirken başka şarkı açılırsa eski geçiş durumu ezmez", async () => {
+  const list = tracks(4);
+  await S.getState().playNow(list[0], list);
+  const next = S.getState().queue[1];
+  eng.prepared = null;
+  eng.onAdopt = () => {
+    eng.onAdopt = null;
+    S.setState({ index: 3, current: S.getState().queue[3], loading: true });
+  };
+  await onAdvancedTo(next.uid, { positionMs: 200_000, durationMs: 200_000 });
+  assert.equal(S.getState().current.id, "t3");
+  assert.equal(S.getState().loading, true);
+  assert.equal(eng.prepared, null);
+});
+
+test("kuyruk sonu kararı", () => {
+  const end = { length: 3, index: 2, repeat: "off", radioActive: false, behavior: "stop", recsAllowed: true };
+  assert.deepEqual(decideNext({ ...end, index: 1 }), { index: 2 });
+  assert.equal(decideNext(end), "stop");
+  assert.equal(decideNext({ ...end, repeat: "all", radioActive: true }), "wrap");
+  assert.equal(decideNext({ ...end, radioActive: true }), "refill");
+  assert.equal(decideNext({ ...end, behavior: "recommend" }), "refill");
+  assert.equal(decideNext({ ...end, behavior: "recommend", recsAllowed: false }), "stop");
+  assert.deepEqual(decideNext({ ...end, behavior: "repeat" }), { index: 0 });
+});

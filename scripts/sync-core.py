@@ -11,7 +11,7 @@ sağlar → kopyalanan dosyalar TEK SATIR değişmeden çalışır.
 
 Kullanım:  python3 scripts/sync-core.py [--check] [/yol/Resonance]
 """
-import sys, pathlib, hashlib
+import hashlib, json, pathlib, subprocess, sys
 
 FILES = [
     "types.ts",
@@ -23,7 +23,7 @@ FILES = [
     "lib/i18n.ts",
     "lib/sync/engine.ts", "lib/sync/client.ts", "lib/sync/resilientFetch.ts",
     "lib/settings.ts", "lib/playlists.ts", "lib/history.ts", "lib/format.ts",
-    "lib/vote.ts", "lib/lyrics.ts", "lib/smartLists.ts", "lib/loudness.ts",
+    "lib/vote.ts", "lib/lyrics.ts", "lib/loudness.ts",
     "lib/backup.ts",
     "store/useSettingsStore.ts", "store/useToastStore.ts", "store/usePlaylistStore.ts",
 ]
@@ -33,11 +33,40 @@ BANNER = (
     "// Kaynak: Resonance/src/{rel}  ·  Yeniden kopyala: python3 scripts/sync-core.py\n"
 )
 
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+TARGET = ROOT / "mobile/src"
+MANIFEST = ROOT / "scripts/core-manifest.json"
+
+
+def body_of(desktop: pathlib.Path, rel: str) -> str:
+    return BANNER.format(rel=rel) + (desktop / "src" / rel).read_text()
+
+
+def drifted(desktop: pathlib.Path) -> list[str]:
+    """Masaüstünden farklı kopyalar (masaüstünde silinen dosya da farklıdır)."""
+    return [
+        rel for rel in FILES
+        if not (desktop / "src" / rel).exists()
+        or not (TARGET / rel).exists()
+        or (TARGET / rel).read_text() != body_of(desktop, rel)
+    ]
+
+
+def write_manifest(desktop: pathlib.Path) -> None:
+    """`check.py` kopyaların elle değişmediğini buradan anlar (masaüstü deposu olmadan da)."""
+    git = subprocess.run(["git", "-C", str(desktop), "rev-parse", "HEAD"], capture_output=True, text=True)
+    files = [*FILES, "db/migrations.ts"]
+    MANIFEST.write_text(json.dumps({
+        "desktopCommit": git.stdout.strip() or None,
+        "files": {rel: hashlib.sha256((TARGET / rel).read_bytes()).hexdigest() for rel in files},
+    }, indent=2) + "\n")
+
+
 def main() -> int:
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     check = "--check" in sys.argv
-    desktop = pathlib.Path(args[0] if args else pathlib.Path.home() / "Desktop/ben/Resonance") / "src"
-    target = pathlib.Path(__file__).resolve().parent.parent / "mobile/src"
+    root = pathlib.Path(args[0] if args else pathlib.Path.home() / "Desktop/ben/Resonance")
+    desktop, target = root / "src", TARGET
 
     # ⛔ Kaynak yoksa "aynı ✅" DEME (2026-10: depo taşınınca hiçbir dosya
     # karşılaştırılmadan "aynı" yazıyordu).
@@ -48,7 +77,7 @@ def main() -> int:
             print(f"⚠️  kaynak yok: {src}")
             missing.append(rel)
             continue
-        body = BANNER.format(rel=rel) + src.read_text()
+        body = body_of(root, rel)
         dst = target / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
         if dst.exists() and hashlib.sha1(dst.read_bytes()).digest() == hashlib.sha1(body.encode()).digest():
@@ -68,6 +97,7 @@ def main() -> int:
             return 1
         print("çekirdek dosyalar masaüstüyle aynı ✅")
         return 0
+    write_manifest(root)
     print(f"{copied} dosya kopyalandı ({len(FILES)} izleniyor)")
     return 0
 

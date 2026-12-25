@@ -26,3 +26,7 @@ mobile/modules/*/android/.gradle/
 **/.claude/ctx-spill/
 # Oturuma özel kopyalanan skill'ler (depo içeriği değil)
 .claude/skills/
+**/.claude/ctx-*
+.claude/worktrees/
+# graphify çıktısı (üretilir)
+graphify-out/
