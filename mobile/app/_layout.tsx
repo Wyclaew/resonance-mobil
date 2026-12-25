@@ -35,7 +35,7 @@ import { t } from "../src/lib/i18n.mobile";
 import { loadMobileSettings } from "../src/lib/mobileSettings";
 import { repairPlaceholderTracks } from "../src/lib/repairTracks";
 import { runStartupTasks } from "../src/lib/startup";
-import { startSync } from "../src/lib/sync/engine";
+import { startSyncIfReady } from "../src/lib/syncControl";
 import { hydrateLocalStorage, installWebShims } from "../src/lib/webShims";
 import { installPlaybackState } from "../src/store/usePlayback";
 import { useSettingsStore } from "../src/store/useSettingsStore";
@@ -83,7 +83,7 @@ export default function RootLayout() {
   }, [colors.bg]);
 
   useEffect(() => {
-    (async () => {
+    void (async () => {
       try {
         installWebShims();
         // Birbirinden bağımsız adımlar paralel (açılış süresi): depo ön yükleme, cihaz
@@ -101,7 +101,7 @@ export default function RootLayout() {
         runStartupTasks();
         // Senkron arayüzü BEKLETMEZ: giriş yapılmamışsa sessizce çıkar,
         // yapılmışsa arka planda ilk turu atar (docs/SYNC.md tetikleyicileri).
-        void startSync().catch((e) => console.error("[sync] başlatılamadı:", e));
+        void startSyncIfReady().catch((e) => console.error("[sync] başlatılamadı:", e));
         // Senkron eksik ebeveyn yüzünden yer tutucu açtıysa arka planda doldur.
         void repairPlaceholderTracks();
       } catch (e) {

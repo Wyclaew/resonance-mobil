@@ -11,6 +11,7 @@
     "newArchEnabled": true,
     "android": {
       "package": "com.resonance.mobile",
+      "allowBackup": false,
       "adaptiveIcon": {
         "foregroundImage": "./assets/android-icon-foreground.png",
         "monochromeImage": "./assets/android-icon-monochrome.png",

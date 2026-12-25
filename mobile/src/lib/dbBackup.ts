@@ -7,11 +7,17 @@
 import * as DocumentPicker from "expo-document-picker";
 import { Directory, File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
+import * as SQLite from "expo-sqlite";
 
+import { LATEST_VERSION, MIGRATIONS } from "../db/migrations";
 import { importBackup, type ImportResult } from "./backup";
-import { closeDb, getDb } from "./db";
+import { dbDir, dbFiles, getDb, replaceDb } from "./db";
+import { inspectBackup, runMigrations, stampRestoredWins } from "./dbMigrate";
+import { CANDIDATE_NAME, DB_NAME, removeDbFile } from "./dbSwap";
+import { t } from "./i18n.mobile";
+import { getSyncState, startSync, SYNCED_SETTING_KEYS } from "./sync/engine";
+import { needsFirstSync, quietSync } from "./syncControl";
 
-const DB_NAME = "resonance.db";
 /** Masaüstüyle aynı: son 12 yedek. */
 const KEEP = 12;
 /** Her açılışta yedek almak telefonda gereksiz yazma — en fazla 12 saatte bir. */
@@ -22,11 +28,6 @@ export interface BackupInfo {
   size: number;
   /** Dosya adındaki zaman damgası (epoch ms). */
   at: number;
-}
-
-function dbDir(): Directory {
-  // expo-sqlite veritabanlarını belge dizinindeki SQLite/ klasöründe tutar.
-  return new Directory(Paths.document, "SQLite");
 }
 
 function backupDir(): Directory {
@@ -60,7 +61,8 @@ export async function backupDb(): Promise<string> {
     const src = new File(dbDir(), DB_NAME);
     if (!src.exists) throw new Error("veritabanı dosyası bulunamadı");
     if (dst.exists) dst.delete();
-    src.copy(dst);
+    // ⚠️ `copy()` artık söz döndürüyor; beklenmezse yarım dosya "yedek" sayılır.
+    src.copySync(dst);
   }
   prune();
   return dst.uri;
@@ -100,23 +102,63 @@ export async function autoBackup(): Promise<void> {
   }
 }
 
+export interface RestoreOptions {
+  /** Bulutta daha yeni duran silme/değişiklikler geri yüklenen kayıtları ezmesin. */
+  restoredWins?: boolean;
+  /** Mevcut durumu önce ayrıca yedekle (yalnız başarısız "Buluttan al" kapatır). */
+  safetyCopy?: boolean;
+}
+
+/** Yedeğin kopyasını denetler, güncel şemaya çıkarır ve tek dosya olarak bırakır. */
+async function prepareCandidate(src: File, restoredWins: boolean): Promise<void> {
+  removeDbFile(dbFiles, CANDIDATE_NAME);
+  src.copySync(new File(dbDir(), CANDIDATE_NAME));
+  let raw: SQLite.SQLiteDatabase | null = null;
+  try {
+    raw = await SQLite.openDatabaseAsync(CANDIDATE_NAME);
+    const problem = await inspectBackup(raw, LATEST_VERSION);
+    if (problem) throw new Error(t(problem === "newer" ? "m.restore.newer" : "m.restore.damaged"));
+    await runMigrations(raw, MIGRATIONS);
+    if (restoredWins) await stampRestoredWins(raw, Date.now(), SYNCED_SETTING_KEYS);
+    // Tek dosya: WAL/SHM eşlikçisi kalmadan yer değiştirsin.
+    await raw.execAsync("PRAGMA journal_mode = DELETE");
+  } catch (e) {
+    await raw?.closeAsync().catch(() => {});
+    raw = null;
+    removeDbFile(dbFiles, CANDIDATE_NAME);
+    throw e;
+  } finally {
+    await raw?.closeAsync();
+  }
+}
+
+let restoring = false;
+
 /**
- * Yedeği geri yükle. Mevcut durum ÖNCE ayrıca yedeklenir (masaüstüyle aynı
- * güvenlik ağı). Veritabanı kapatılıp dosya değiştirilir; çağıran store'ları
- * yeniden yüklemeli.
+ * Yedeği geri yükle. Sıra: yedeğin KOPYASI denetlenir ve yükseltilir → mevcut
+ * durum ayrıca yedeklenir (masaüstüyle aynı güvenlik ağı) → senkron durur →
+ * dosyalar yer değiştirir → senkron yeniden başlar. İlk üç adımın hatasında
+ * canlı veriye hiç dokunulmamış olur. Çağıran store'ları yeniden yüklemeli.
  */
-export async function restoreBackup(name: string): Promise<void> {
+export async function restoreBackup(name: string, opts: RestoreOptions = {}): Promise<void> {
+  if (restoring) throw new Error(t("m.restore.busy"));
   const src = new File(backupDir(), name);
   if (!src.exists) throw new Error("yedek bulunamadı");
-  await backupDb();
-  await closeDb();
-  const dir = dbDir();
-  for (const suffix of ["", "-wal", "-shm"]) {
-    const f = new File(dir, DB_NAME + suffix);
-    if (f.exists) f.delete();
+  restoring = true;
+  let resumeSync = false;
+  try {
+    // Değişimden ÖNCE sor: yanıt bugünkü veritabanındaki su terazisine bakıyor.
+    resumeSync = getSyncState().status !== "off" && !(await needsFirstSync());
+    // Önce kopya: `backupDb` en eski yedeği siler, o da geri yüklenen olabilir.
+    await prepareCandidate(src, opts.restoredWins ?? false);
+    if (opts.safetyCopy ?? true) await backupDb();
+    await quietSync();
+    await replaceDb();
+  } finally {
+    removeDbFile(dbFiles, CANDIDATE_NAME);
+    restoring = false;
+    if (resumeSync) void startSync().catch((e) => console.error("[sync] yeniden başlatılamadı:", e));
   }
-  src.copy(new File(dir, DB_NAME));
-  await getDb(); // yeniden aç + migration
 }
 
 /**

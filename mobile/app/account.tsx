@@ -1,13 +1,12 @@
 import * as DocumentPicker from "expo-document-picker";
 import { File } from "expo-file-system";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 
 import { Icon } from "../src/components/Icon";
 import { useBottomSpace } from "../src/components/MiniPlayer";
-import { Artwork, Button, Card, Divider, Eyebrow, Row, Segmented, TopBar } from "../src/components/ui";
-import { backupDb } from "../src/lib/dbBackup";
-import { getDeviceId } from "../src/lib/device";
+import { Artwork, Button, Card, Eyebrow, Row, Segmented, TopBar } from "../src/components/ui";
+import { pullFromCloud, pushToCloud, repairAndCount } from "../src/lib/firstSync";
 import { ago } from "../src/lib/fmt";
 import { useLang, useT } from "../src/lib/i18n.mobile";
 import {
@@ -20,21 +19,8 @@ import {
   signUp,
 } from "../src/lib/sync/client";
 import { isSyncConfigured, setOwnProject, syncUrl, usingOwnProject } from "../src/lib/sync/config";
-import {
-  SCHEMA_OUTDATED,
-  firstSyncPullReplace,
-  firstSyncPushAll,
-  getSyncState,
-  hasSyncedBefore,
-  startSync,
-  stopSync,
-  repairSync,
-  subscribeSync,
-  syncHealth,
-  type TableHealth,
-  syncNow,
-  type SyncState,
-} from "../src/lib/sync/engine";
+import { getSyncState, stopSync, subscribeSync, syncNow, type SyncState } from "../src/lib/sync/engine";
+import { needsFirstSync, startSyncIfReady, syncErrorText } from "../src/lib/syncControl";
 import { usePlaylistStore } from "../src/store/usePlaylistStore";
 import { useSettingsStore } from "../src/store/useSettingsStore";
 import { useToastStore } from "../src/store/useToastStore";
@@ -43,7 +29,8 @@ import { useColors } from "../src/theme";
 /**
  * Hesap & senkron — masaüstü `AccountView` + `SyncSettings` + profil menüsü:
  * giriş/kayıt (ayrı sekmeler), şifre sıfırlama, ilk senkron yönü, durum,
- * şimdi senkronla, cihaz kimliği, profil fotoğrafı.
+ * şimdi senkronla, onar, profil fotoğrafı. Hatalar (son hata, eski şema, kapalı
+ * senkron) her durumda görünür kalır.
  */
 export default function Account() {
   const c = useColors();
@@ -64,6 +51,7 @@ export default function Account() {
   const [resetOpen, setResetOpen] = useState(false);
   const [resetLink, setResetLink] = useState("");
   const [newPass, setNewPass] = useState("");
+  const [repairing, setRepairing] = useState(false);
 
   useEffect(() => subscribeSync(setSync), []);
   useEffect(() => {
@@ -73,7 +61,7 @@ export default function Account() {
     const apply = async (mail: string | null) => {
       if (!alive) return;
       setUserEmail(mail);
-      if (mail) setNeedsFirst(!(await hasSyncedBefore()));
+      if (mail) setNeedsFirst(await needsFirstSync().catch(() => false));
     };
     void sb.auth.getSession().then(({ data }) => apply(data.session?.user.email ?? null));
     const { data: sub } = sb.auth.onAuthStateChange((_e, session) => void apply(session?.user.email ?? null));
@@ -84,6 +72,7 @@ export default function Account() {
   }, []);
 
   async function guard(fn: () => Promise<void>) {
+    if (busy) return; // çift dokunuş: iki ilk senkron yarışmasın
     setBusy(true);
     setErr(null);
     try {
@@ -96,6 +85,12 @@ export default function Account() {
     }
   }
 
+  /** ⛔ BUG'DI: girişten sonra senkron ancak uygulama yeniden açılınca başlıyordu. */
+  const resumeSync = async () => {
+    await startSyncIfReady();
+    setNeedsFirst(await needsFirstSync());
+  };
+
   const doAuth = () =>
     guard(async () => {
       if (authMode === "in") await signIn(email.trim(), password);
@@ -105,19 +100,46 @@ export default function Account() {
       }
       setPassword("");
       setPassword2("");
+      await resumeSync();
     });
 
   const doFirstSync = (mode: "push" | "pull") =>
     guard(async () => {
-      // Her iki modda da ÖNCE yedek: pull yıkıcıdır, push'ta da zararı yok.
-      await backupDb().catch(() => {});
-      if (mode === "push") await firstSyncPushAll();
-      else await firstSyncPullReplace();
-      setNeedsFirst(false);
-      await startSync();
-      await usePlaylistStore.getState().refresh();
-      useToastStore.getState().show(t("sync.firstDone"), "success");
+      try {
+        await (mode === "push" ? pushToCloud() : pullFromCloud());
+        await resumeSync();
+        useToastStore.getState().show(t("sync.firstDone"), "success");
+      } finally {
+        // Başarısız "Buluttan al" da veriyi değiştirip geri almış olabilir.
+        await usePlaylistStore.getState().refresh();
+      }
     });
+
+  const repair = async () => {
+    const show = useToastStore.getState().show;
+    setRepairing(true);
+    try {
+      const diff = await repairAndCount();
+      await usePlaylistStore.getState().refresh();
+      show(diff ? t("m.account.repairDiff", { n: diff }) : t("m.account.repaired"), diff ? "error" : "success");
+    } catch (e) {
+      show(t("m.account.repairFailed", { error: e instanceof Error ? e.message : String(e) }), "error");
+    } finally {
+      setRepairing(false);
+    }
+  };
+
+  const removeAvatar = () => {
+    if (!avatar) return;
+    Alert.alert(t("m.account.avatarRemove"), undefined, [
+      { text: t("common.cancel"), style: "cancel" },
+      {
+        text: t("common.remove"),
+        style: "destructive",
+        onPress: () => void useSettingsStore.getState().update("avatarDataUrl", ""),
+      },
+    ]);
+  };
 
   async function pickAvatar() {
     const res = await DocumentPicker.getDocumentAsync({ type: "image/*", copyToCacheDirectory: true });
@@ -147,7 +169,7 @@ export default function Account() {
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: bottom }}>
         {/* Profil */}
         <View className="flex-row items-center px-5 pb-5 pt-2">
-          <Pressable onPress={pickAvatar} onLongPress={() => void useSettingsStore.getState().update("avatarDataUrl", "")}>
+          <Pressable onPress={pickAvatar} onLongPress={removeAvatar} accessibilityRole="button" accessibilityLabel={t("profile.changeAvatar")}>
             <Artwork uri={avatar || undefined} size={64} radius={32} />
             <View className="bg-accent absolute bottom-0 right-0 h-6 w-6 items-center justify-center rounded-full">
               <Icon name="pencil" size={12} color={c.onAccent} />
@@ -158,7 +180,13 @@ export default function Account() {
               {userEmail ?? t("profile.local")}
             </Text>
             <Text className="text-muted mt-0.5 text-[12px]">
-              {!isSyncConfigured() ? t("profile.syncOff") : userEmail ? statusLabel : t("profile.notSignedIn")}
+              {!isSyncConfigured()
+                ? t("profile.syncOff")
+                : !userEmail
+                  ? t("profile.notSignedIn")
+                  : needsFirst || !sync.lastSyncAt
+                    ? statusLabel
+                    : `${statusLabel} · ${ago(sync.lastSyncAt, lang)}`}
             </Text>
           </View>
         </View>
@@ -245,6 +273,7 @@ export default function Account() {
                       setResetLink("");
                       setNewPass("");
                       setNotice(t("sync.resetDone"));
+                      await resumeSync();
                     })
                   }
                 />
@@ -283,71 +312,42 @@ export default function Account() {
           </View>
         ) : (
           <View>
-            <View className="px-5">
-              <Card>
-                <View className="flex-row items-center p-4">
-                  <Icon name={sync.status === "error" ? "warning" : "cloud"} size={20} color={sync.status === "error" ? c.down : c.accent} />
-                  <View className="ml-3 flex-1">
-                    <Text className="text-text text-[15px]" style={{ fontFamily: "Inter_600SemiBold" }}>
-                      {statusLabel}
-                    </Text>
-                    <Text className="text-muted text-[12px]" style={{ fontFamily: "JetBrainsMono_400Regular" }}>
-                      {`${t("sync.lastSync")} ${sync.lastSyncAt ? ago(sync.lastSyncAt, lang) : "—"} · ↑${sync.pushed} ↓${sync.pulled}`}
-                    </Text>
-                  </View>
-                  <Button small kind="secondary" icon="refresh" label={t("sync.syncNow")} busy={sync.status === "syncing"} onPress={() => void syncNow("full")} />
-                </View>
-                {sync.lastError ? (
-                  <Text className="text-down px-4 pb-4 text-[12px] leading-[17px]">
-                    {sync.lastError.startsWith(SCHEMA_OUTDATED)
-                      ? t("sync.schemaOutdated") + sync.lastError.slice(SCHEMA_OUTDATED.length)
-                      : sync.lastError}
-                  </Text>
-                ) : null}
-              </Card>
-              <Text className="text-faint mt-3 text-[12px] leading-[17px]">{t("sync.whatSyncs")}</Text>
-            </View>
-            <SyncHealthCard />
-            <View className="mt-5">
-              <Row
-                icon="x"
-                title={t("sync.signOut")}
-                danger
-                onPress={() =>
-                  void guard(async () => {
-                    stopSync();
-                    await signOut();
-                    setUserEmail(null);
-                  })
-                }
-              />
-            </View>
+            <Row
+              icon="refresh"
+              title={sync.status === "syncing" ? t("sync.statusSyncing") : t("sync.syncNow")}
+              // Kapalıysa (oturum düşüp geri geldiyse) yalnız tur atmak yetmez, canlı kanal da kurulmalı.
+              onPress={() => void guard(async () => void (sync.status === "off" ? await resumeSync() : await syncNow("full")))}
+            />
+            <Row icon="database" title={repairing ? t("sync.working") : t("sync.healthRepair")} onPress={repairing ? undefined : () => void repair()} />
+            <Row
+              icon="x"
+              title={t("sync.signOut")}
+              danger
+              onPress={() =>
+                void guard(async () => {
+                  stopSync();
+                  await signOut();
+                  setUserEmail(null);
+                })
+              }
+            />
           </View>
         )}
 
-        {/* Kendi Supabase projen: giriş yapılmış da olsa yapılmamış da olsa görünür. */}
-        <OwnProjectCard onChanged={() => setUserEmail(null)} />
+        {userEmail && sync.lastError ? (
+          <Text className="text-down mt-4 px-5 text-[13px] leading-[18px]">{syncErrorText(sync.lastError)}</Text>
+        ) : null}
+
+        {/* Kendi Supabase projen: yalnız oturum kapalıyken (değiştirmek zaten çıkış ister). */}
+        {userEmail ? null : <OwnProjectCard onChanged={() => setUserEmail(null)} />}
 
         {err ? <Text className="text-down mt-4 px-5 text-[13px]">{err}</Text> : null}
         {notice ? <Text className="text-accent mt-4 px-5 text-[13px]">{notice}</Text> : null}
-
-        <View className="mt-8">
-          <Divider inset={0} />
-          <Row icon="phone" title={t("account.thisDevice")} sub={t("account.deviceDesc")} />
-          <Text selectable className="text-faint -mt-2 px-5 pb-4 pl-[60px] text-[11px]" style={{ fontFamily: "JetBrainsMono_400Regular" }}>
-            {getDeviceId()}
-          </Text>
-        </View>
       </ScrollView>
     </View>
   );
 }
 
-/**
- * ⭐ SENKRON SAĞLIĞI (masaüstü v1.9.5): tablo başına buradaki ve buluttaki satır
- * sayısı. Masaüstünde sayfalama hatası yüzünden 241 → 163 düşen liste, böyle bir
- * panel olmadığı için haftalarca fark edilmemişti. "Onar" iki yönde tam tur atar.
- */
 /**
  * ⭐ KENDİ SUPABASE PROJEN (masaüstü v1.9.6). Depo herkese açık ve APK'daki
  * varsayılan proje kuran HERKESİ aynı projeye düşürür — veri güvende (RLS her
@@ -430,104 +430,6 @@ function OwnProjectCard({ onChanged }: { onChanged: () => void }) {
             </View>
           </View>
         ) : null}
-      </Card>
-    </View>
-  );
-}
-
-function SyncHealthCard() {
-  const t = useT();
-  const c = useColors();
-  const [rows, setRows] = useState<TableHealth[] | null>(null);
-  const [busy, setBusy] = useState<"count" | "repair" | null>(null);
-
-  const count = useCallback(async () => {
-    setBusy("count");
-    try {
-      setRows(await syncHealth());
-    } catch (e) {
-      console.warn("[sync] sağlık sayılamadı:", e);
-    } finally {
-      setBusy(null);
-    }
-  }, []);
-
-  const diff = rows?.filter((r) => r.cloud !== null && r.cloud !== r.local).length ?? 0;
-  return (
-    <View className="mt-6 px-5">
-      <View className="mb-2 flex-row items-center justify-between">
-        <Eyebrow>{t("sync.healthTitle")}</Eyebrow>
-        <Pressable onPress={() => void count()} hitSlop={10}>
-          <Text className="text-accent text-[12px]" style={{ fontFamily: "Inter_500Medium" }}>
-            {t("sync.healthRefresh")}
-          </Text>
-        </Pressable>
-      </View>
-      <Card>
-        <View className="p-4">
-          <Text className="text-muted text-[12px] leading-[17px]">{t("sync.healthBody")}</Text>
-          {busy === "count" && !rows ? (
-            <Text className="text-faint mt-3 text-[12px]">{t("sync.working")}</Text>
-          ) : null}
-          {rows?.length ? (
-            <>
-              <View className="mt-3 flex-row">
-                <Text className="text-faint flex-1 text-[11px]">{t("sync.healthTable")}</Text>
-                <Text className="text-faint w-16 text-right text-[11px]">{t("sync.healthLocal")}</Text>
-                <Text className="text-faint w-16 text-right text-[11px]">{t("sync.healthCloud")}</Text>
-              </View>
-              {rows.map((r) => {
-                const bad = r.cloud !== null && r.cloud !== r.local;
-                return (
-                  <View key={r.table} className="mt-1.5 flex-row">
-                    <Text className="flex-1 text-[12px]" style={{ color: bad ? c.down : c.muted }} numberOfLines={1}>
-                      {r.table}
-                    </Text>
-                    <Text
-                      className="w-16 text-right text-[12px]"
-                      style={{ color: bad ? c.down : c.text, fontFamily: "JetBrainsMono_400Regular" }}
-                    >
-                      {r.local}
-                    </Text>
-                    <Text
-                      className="w-16 text-right text-[12px]"
-                      style={{ color: bad ? c.down : c.text, fontFamily: "JetBrainsMono_400Regular" }}
-                    >
-                      {r.cloud ?? "—"}
-                    </Text>
-                  </View>
-                );
-              })}
-              <Text className="mt-3 text-[12px]" style={{ color: diff ? c.down : c.accent }}>
-                {diff ? t("sync.healthDiff", { n: diff }) : t("sync.healthOk")}
-              </Text>
-            </>
-          ) : null}
-          <View className="mt-3 flex-row items-center">
-            <Button
-              small
-              kind={diff ? "primary" : "secondary"}
-              icon="refresh"
-              label={t("sync.healthRepair")}
-              busy={busy === "repair"}
-              onPress={() =>
-                void (async () => {
-                  setBusy("repair");
-                  try {
-                    await repairSync();
-                    await usePlaylistStore.getState().refresh();
-                    setRows(await syncHealth());
-                  } catch (e) {
-                    console.warn("[sync] onarım başarısız:", e);
-                  } finally {
-                    setBusy(null);
-                  }
-                })()
-              }
-            />
-            <Text className="text-faint ml-3 flex-1 text-[11px] leading-[15px]">{t("sync.healthRepairHint")}</Text>
-          </View>
-        </View>
       </Card>
     </View>
   );
