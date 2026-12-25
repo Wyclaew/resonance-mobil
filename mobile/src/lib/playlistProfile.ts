@@ -9,10 +9,8 @@ import { create } from "zustand";
  *  - `filters`  : Keşfet'teki ruh hali/tür filtreleri (lib/filters.ts kimlikleri)
  *  - `styles`   : serbest tarzlar ("phonk", "drift phonk"…) — paylaşılan filtre
  *                 listesinde olmayan türler için (YT Music'te o adla liste aranır)
- *  - `isolate`  : bu listeyi dinlemek GENEL zevki etkilemesin (varsayılan AÇIK) —
- *                 dinlemeler `context = "filter"` ile yazılır; paylaşılan öneri motoru
- *                 bunları genel profile yalnız %20 katar, zaman profili/kabul oranı/
- *                 favori dönüşüne hiç katmaz (masaüstü v1.9.7 kuralı, iki cihazda aynı)
+ *  - `isolate`  : dinlemeler `context = "filter"` ile yazılır (varsayılan AÇIK). Genel
+ *                 zevke ne kadar sayılacağı ortak kuralda: `tasteCore.ts` → `playWeight`
  *  - `artists`  : bu listede öğrenilen sanatçı puanları (sonuna kadar dinlenen öneri +,
  *                 hemen geçilen −). Liste radyosunun tohum/aday seçimini yönlendirir.
  *

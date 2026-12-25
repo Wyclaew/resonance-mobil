@@ -159,7 +159,7 @@ export default function ArtistScreen() {
           <TrackRow
             track={item}
             meta={item.plays ? `${item.plays}×` : undefined}
-            onPress={() => void usePlayerStore.getState().playNow(item, rows)}
+            onPress={() => void usePlayerStore.getState().playNow(item, rows, `artist:${name}`)}
           />
         )}
         ListEmptyComponent={loaded ? <EmptyState text={t("artist.noTracks")} /> : null}

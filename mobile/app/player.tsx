@@ -25,6 +25,7 @@ import { useOverlay } from "../src/store/useOverlay";
 import { usePlayback } from "../src/store/usePlayback";
 import { DISCOVERY_ID, usePlayerStore } from "../src/store/usePlayerStore";
 import { usePlaylistStore } from "../src/store/usePlaylistStore";
+import { SMART_LISTS } from "../src/lib/smartLists";
 import { useMobileSettings } from "../src/lib/mobileSettings";
 import { useToastStore } from "../src/store/useToastStore";
 import { alpha, useColors } from "../src/theme";
@@ -80,10 +81,13 @@ export default function Player() {
     setAddedTo(current.id);
     useToastStore.getState().show(t(added ? "m.suggest.added" : "m.addTo.alreadyHere"), added ? "success" : "info");
   }
+  const smartList = SMART_LISTS.find((l) => current.playlistId === `smart:${l.id}`);
   const context = inDiscovery
     ? t("nav.discover")
     : current.playlistId?.startsWith("artist:")
       ? current.playlistId.slice(7)
+      : smartList
+        ? t(smartList.labelKey)
       : playlistName
         ? playlistName
         : current.isRecommendation

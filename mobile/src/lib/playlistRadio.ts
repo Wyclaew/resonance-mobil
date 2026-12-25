@@ -74,7 +74,7 @@ async function recommendForInner(opts: RecommendOpts): Promise<Recommendation[]>
       try {
         const recs = await playlistRecommendations(opts.playlistId, opts.excludeIds, opts.excludeCores ?? new Set(), opts.limit);
         if (recs.length) {
-          await recordRecommended(recs.map((r) => r.id));
+          await recordRecommended(recs, opts.playlistId);
           return recs;
         }
         // ⚠️ Tarz atanmış listede genel zevke DÜŞME: kullanıcı "yalnız phonk" dedi;

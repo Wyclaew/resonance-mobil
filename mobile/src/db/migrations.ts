@@ -317,6 +317,29 @@ ALTER TABLE play_history ADD COLUMN context TEXT;
 
 `,
   },
+  {
+    version: 13,
+    description: "recommendation_source_and_track_features",
+    sql: `
+            ALTER TABLE play_history ADD COLUMN is_rec INTEGER;
+            ALTER TABLE play_history ADD COLUMN seed_artist TEXT;
+            ALTER TABLE recommendation_history ADD COLUMN playlist_id TEXT;
+            ALTER TABLE recommendation_history ADD COLUMN seed_artist TEXT;
+            CREATE TABLE IF NOT EXISTS track_features (
+                track_id   TEXT PRIMARY KEY,
+                rms        REAL NOT NULL,
+                bright     REAL NOT NULL,
+                low_flux   REAL NOT NULL,
+                pulse      REAL NOT NULL,
+                version    INTEGER NOT NULL DEFAULT 1,
+                updated_at INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE INDEX IF NOT EXISTS idx_features_upd ON track_features(updated_at);
+            CREATE INDEX IF NOT EXISTS idx_pt_track ON playlist_tracks(track_id);
+            DELETE FROM artist_tags;
+
+`,
+  },
 ];
 
-export const LATEST_VERSION = 12;
+export const LATEST_VERSION = 13;

@@ -17,6 +17,8 @@ export default function SmartListScreen() {
   const c = useColors();
   const t = useT();
   const bottom = useBottomSpace(false);
+  // Masaüstüyle aynı kaynak adı: zevk kuralı akıllı listeyi ve Haftalık Keşif'i böyle tanır.
+  const source = `smart:${id}`;
   const meta = SMART_LISTS.find((l) => l.id === id);
   const [tracks, setTracks] = useState<Track[] | null>(null);
 
@@ -43,8 +45,8 @@ export default function SmartListScreen() {
             <Text className="text-muted mt-1 text-[13px]">{meta ? t(meta.descKey) : ""}</Text>
             {tracks?.length ? (
               <View className="mt-4 flex-row items-center gap-2">
-                <Button kind="primary" icon="play" label={t("playlist.playOrdered")} onPress={() => void usePlayerStore.getState().playNow(tracks[0], tracks)} />
-                <IconButton name="shuffle" label={t("playlist.playShuffled")} onPress={() => void usePlayerStore.getState().playShuffled(tracks)} />
+                <Button kind="primary" icon="play" label={t("playlist.playOrdered")} onPress={() => void usePlayerStore.getState().playNow(tracks[0], tracks, source)} />
+                <IconButton name="shuffle" label={t("playlist.playShuffled")} onPress={() => void usePlayerStore.getState().playShuffled(tracks, source)} />
                 <Text className="text-faint ml-auto text-[11px]" style={{ fontFamily: "JetBrainsMono_400Regular" }}>
                   {t("smart.count", { n: tracks.length })}
                 </Text>
@@ -52,7 +54,7 @@ export default function SmartListScreen() {
             ) : null}
           </View>
         }
-        renderItem={({ item }) => <TrackRow track={item} onPress={() => void usePlayerStore.getState().playNow(item, tracks ?? [])} />}
+        renderItem={({ item }) => <TrackRow track={item} onPress={() => void usePlayerStore.getState().playNow(item, tracks ?? [], source)} />}
         ListEmptyComponent={
           tracks === null ? (
             <ActivityIndicator color={c.accent} style={{ marginTop: 40 }} />

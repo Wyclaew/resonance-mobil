@@ -60,6 +60,26 @@ test("yalıtılmış liste dinlemesi genel zevke \"filter\" bağlamıyla gider",
   assert.equal(plays[0].context, "filter");
 });
 
+test("dinlemenin kaynağı yazılır: gerçek liste, akıllı liste, Haftalık Keşif, öneri", async () => {
+  const listen = async (playlistId, extra = {}) => {
+    tp.position = 0;
+    const list = tracks(2).map((t) => ({ ...t, ...extra }));
+    await S.getState().playNow(list[0], list, playlistId);
+    plays.length = 0; // önceki şarkıdan çıkış da yazılır
+    if (extra.seedArtist) S.setState((s) => ({ current: { ...s.current, isRecommendation: true } }));
+    tp.position = 60;
+    await S.getState().next();
+    const { context, playlistId: listId, isRec, seedArtist } = plays[0];
+    return [context, listId, isRec, seedArtist];
+  };
+  assert.deepEqual(await listen("L"), ["filter", "L", false, undefined]);
+  assert.deepEqual(await listen("smart:night"), ["list", null, false, undefined]);
+  assert.deepEqual(await listen("artist:A0"), ["list", null, false, undefined]);
+  assert.deepEqual(await listen("smart:discoverWeek"), [null, null, true, undefined]);
+  assert.deepEqual(await listen("L", { seedArtist: "Kaynak" }), ["filter", "L", true, "Kaynak"]);
+  assert.deepEqual(await listen(undefined), [null, null, false, undefined]);
+});
+
 test("liste açmak Keşfet'i kenara koyar", async () => {
   const list = tracks(6);
   S.setState({

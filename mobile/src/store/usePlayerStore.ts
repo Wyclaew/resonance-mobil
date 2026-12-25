@@ -123,6 +123,7 @@ interface PlayerState {
 
 /** Keşfet oturumunun sanal liste kimliği — masaüstüyle AYNI değer. */
 export const DISCOVERY_ID = "__discovery__";
+const WEEKLY_ID = "smart:discoverWeek";
 
 /**
  * Radyoda ileride tutulacak parça sayısı. Masaüstünde 20; mobilde DÜŞÜK:
@@ -258,7 +259,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     if (navigating && short) return;
 
     // ⭐ Filtreli Keşfet dinlemesi "filter" bağlamıyla yazılır (masaüstü v1.9.7):
-    // öneri motoru bunları sanatçı yakınlığına yalnız %20 katar; parça karması,
+    // öneri motoru bunları sanatçı yakınlığına yalnız kısmen katar; parça karması,
     // favori dönüşü, zaman profili ve kabul oranına HİÇ katmaz → "bir gün Türkçe
     // filtreyle dinledim, sonra hep Türkçe öneriyor" olmasın.
     const st = get();
@@ -267,11 +268,15 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     // "filter" bağlamıyla yazılır; liste kendi profilinden öğrenir.
     const listId = isRealPlaylist(cur.playlistId) ? cur.playlistId : null;
     const isolated = !!listId && getProfile(listId).isolate;
-    const context =
-      isolated || (st.radioActive && st.radioPlaylistId === DISCOVERY_ID && st.discoveryFilters.length > 0)
-        ? "filter"
-        : null;
-    void recordPlay(cur, positionMs, context, listId).catch((e) => console.warn("[geçmiş] yazılamadı:", e));
+    const filtered = st.radioActive && st.radioPlaylistId === DISCOVERY_ID && st.discoveryFilters.length > 0;
+    // ⭐ GENEL ZEVK KURALI ortak çekirdekte (`tasteCore.ts` → `playWeight`): listede kendi
+    // şarkını dinlemek sayılmaz, öneriye tepkin sayılır. Karar için öneri olup olmadığı ve
+    // gerçek liste olmayan kaynaklar ("list": akıllı liste, sanatçı…) da yazılır.
+    // Haftalık Keşif liste gibi çalınır ama şarkılarını motor seçti → öneridir.
+    const isRec = !!cur.isRecommendation || cur.playlistId === WEEKLY_ID;
+    const otherList = !isRec && !!cur.playlistId && cur.playlistId !== DISCOVERY_ID;
+    const context = filtered || isolated ? "filter" : otherList ? "list" : null;
+    void recordPlay(cur, positionMs, context, listId, { isRec, seedArtist: cur.seedArtist }).catch((e) => console.warn("[geçmiş] yazılamadı:", e));
     if (listId && durationMs > 0) noteListInListen(listId, cur.artist, positionMs / durationMs, reason === "next");
 
     // ⭐ OTURUM MODU: bu tarzı ne kadar dinledin? (lib/mood.ts) — yalıtılmış liste
@@ -719,7 +724,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         let recs = discoveryPrewarm;
         discoveryPrewarm = null;
         if (recs) {
-          await recordRecommended(recs.map((r) => r.id));
+          await recordRecommended(recs);
         } else {
           recs = await fetchDiscovery({
             excludeSeedArtists: opts.force ? new Set(cur.discoverySeedArtists.map((a) => a.toLowerCase())) : new Set(),
