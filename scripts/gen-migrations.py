@@ -2,11 +2,13 @@
 """Masaüstünün lib.rs migration'larını mobil için TS'e çevirir.
 
 Şema TEK KAYNAKTAN gelir (masaüstü). Elle kopyalama = sapma = senkron bozulması.
-Kullanım:  python3 scripts/gen-migrations.py [/yol/Resonance]
+Kullanım:  python3 scripts/gen-migrations.py [--ref <commit>] [/yol/Resonance]
 """
 import re, sys, pathlib
 
-desktop = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else pathlib.Path.home() / "Desktop/ben/Resonance")
+import desktop_source
+
+desktop, _, _ = desktop_source.resolve(sys.argv[1:])
 src = (desktop / "src-tauri/src/lib.rs").read_text()
 start = src.index("vec![Migration {")
 end = src.index("\n    ]", start)

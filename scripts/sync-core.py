@@ -9,9 +9,11 @@ Numara: mobil, masaüstüyle AYNI modül yollarını (`./db`, `./device`,
 `../store/useSettingsStore`, `@tauri-apps/api/core`) kendi uygulamalarıyla
 sağlar → kopyalanan dosyalar TEK SATIR değişmeden çalışır.
 
-Kullanım:  python3 scripts/sync-core.py [--check] [/yol/Resonance]
+Kullanım:  python3 scripts/sync-core.py [--check] [--ref <commit>] [/yol/Resonance]
 """
-import hashlib, json, pathlib, subprocess, sys
+import hashlib, json, pathlib, sys
+
+import desktop_source
 
 FILES = [
     "types.ts",
@@ -53,20 +55,18 @@ def drifted(desktop: pathlib.Path) -> list[str]:
     ]
 
 
-def write_manifest(desktop: pathlib.Path) -> None:
+def write_manifest(commit: "str | None") -> None:
     """`check.py` kopyaların elle değişmediğini buradan anlar (masaüstü deposu olmadan da)."""
-    git = subprocess.run(["git", "-C", str(desktop), "rev-parse", "HEAD"], capture_output=True, text=True)
     files = [*FILES, "db/migrations.ts"]
     MANIFEST.write_text(json.dumps({
-        "desktopCommit": git.stdout.strip() or None,
+        "desktopCommit": commit,
         "files": {rel: hashlib.sha256((TARGET / rel).read_bytes()).hexdigest() for rel in files},
     }, indent=2) + "\n")
 
 
 def main() -> int:
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    check = "--check" in sys.argv
-    root = pathlib.Path(args[0] if args else pathlib.Path.home() / "Desktop/ben/Resonance")
+    root, commit, flags = desktop_source.resolve(sys.argv[1:])
+    check = "--check" in flags
     desktop, target = root / "src", TARGET
 
     # ⛔ Kaynak yoksa "aynı ✅" DEME (2026-10: depo taşınınca hiçbir dosya
@@ -98,7 +98,7 @@ def main() -> int:
             return 1
         print("çekirdek dosyalar masaüstüyle aynı ✅")
         return 0
-    write_manifest(root)
+    write_manifest(commit)
     print(f"{copied} dosya kopyalandı ({len(FILES)} izleniyor)")
     return 0
 

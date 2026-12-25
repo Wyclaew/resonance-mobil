@@ -161,7 +161,7 @@ export function installAutoAdvance(): void {
       await store.next("error");
     } catch (err) {
       console.error("[audio] hata kurtarma başarısız:", err);
-      usePlayerStore.setState({ loading: false, error: t("player.playFailed") });
+      usePlayerStore.setState({ loading: false, error: t("m.player.playFailed") });
     }
   });
 }

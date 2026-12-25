@@ -214,14 +214,15 @@ function openChannel(sb: SupabaseClient, userId: string): void {
 }
 
 /**
- * Komut satırını yazar; başarılıysa kimliği ve gönderim anı döner. `trackId`
- * masaüstü için bilgidir: bugünkü sürüm `payload`'ı yalnız "handoff"ta okur.
+ * Komut satırını yazar; başarılıysa kimliği ve gönderim anı döner.
+ * ⚠️ Oyda `payload` DÜZ parça kimliğidir (JSON değil): masaüstü `remote.ts` onu çalan
+ * parçanın kimliğiyle doğrudan karşılaştırır, tutmazsa oyu yok sayar.
  */
 async function insertCommand(
   device: RemotePlayback,
   action: RemoteAction,
   value?: number,
-  payload?: { trackId: string }
+  payload?: string
 ): Promise<{ id: string; sentAt: number } | null> {
   const sb = getSupabase();
   const userId = await getUserId();
@@ -234,7 +235,7 @@ async function insertCommand(
     target_device: device.deviceId,
     action,
     value: value ?? null,
-    payload: payload ? JSON.stringify(payload) : null,
+    payload: payload ?? null,
     created_at: sentAt,
   });
   if (error) {
@@ -282,7 +283,7 @@ export async function voteRemote(dir: 1 | -1): Promise<VotePhase | null> {
   let phase: VotePhase = "pending";
   show(phase);
   try {
-    const sent = await insertCommand(device, "vote", dir, { trackId });
+    const sent = await insertCommand(device, "vote", dir, trackId);
     phase = sent ? await followVote(sent, { trackId, deviceId: device.deviceId, dir }, () => run === voteRun, show) : "failed";
   } catch (e) {
     console.warn("[kumanda] oy izlenemedi:", e);

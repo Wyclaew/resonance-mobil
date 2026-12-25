@@ -425,7 +425,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       // ⛔ "Yükleniyor"da ASILI KALMA (CLAUDE.md v1.8.8): durumu duraklatılmışa çek.
       void engine.silenceStale();
       set({ loading: false, error: errorText(e) });
-      useToastStore.getState().show(`${t("player.playFailed")}: ${errorText(e)}`, "error");
+      useToastStore.getState().show(`${t("m.player.playFailed")}: ${errorText(e)}`, "error");
       if (netErr) {
         // Her şey denendi ama sebep ağ: bağlantı düzelince kendiliğinden yeniden dene.
         whenOnline(() => {

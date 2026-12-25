@@ -57,9 +57,9 @@ export async function quietSync(): Promise<void> {
 
 // ── Hesap sahibi ───────────────────────────────────────────────────────────
 //
-// Su terazisi kullanıcıya bağlı değil (engine.ts, masaüstü çekirdeği). Başka
-// hesapla girilince "daha önce senkron oldu" görünür ve iki hesabın verisi
-// sessizce birleşirdi → sahibi burada hatırlayıp yön seçimini yeniden soruyoruz.
+// Su terazisinin sahibini artık motor tutuyor (`sync.owner`). Buradaki eski kayıt bir
+// geçiş önlemi: motor, sahibi yazılmamış veriyi o an girilen hesaba ait SAYAR; bu telefon
+// başka hesapla senkron olmuşsa iki hesabın verisi birleşmesin diye önce buna bakılır.
 const OWNER_KEY = "resonance.syncOwner";
 
 const storage = () => (globalThis as { localStorage?: Storage }).localStorage;
