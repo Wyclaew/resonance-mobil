@@ -103,7 +103,7 @@ export default function Discover() {
     <ScrollView className="bg-bg flex-1" contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: bottom }}>
       <View className="flex-row items-end px-5">
         <View className="flex-1">
-          <Eyebrow>{active ? t("m.discover.live") : t("discover.subtitle")}</Eyebrow>
+          {active ? <Eyebrow>{t("m.discover.live")}</Eyebrow> : null}
           <Text className="text-text mt-1 text-[30px] leading-[34px]" style={{ fontFamily: "Archivo_800ExtraBold" }}>
             {t("discover.title")}
           </Text>
@@ -156,9 +156,6 @@ export default function Discover() {
                   />
                 </View>
               ) : null}
-              <Text className="text-faint mt-3 text-[12px] leading-[17px]">
-                {draft.length ? t("discover.filterHint", { count: draft.length }) : t("discover.noFilterHint")}
-              </Text>
               {draft.length ? (
                 <Pressable onPress={() => setDraft([])} className="mt-2 self-start" hitSlop={8}>
                   <Text className="text-muted text-[12px] underline">{t("discover.clear")}</Text>
@@ -169,43 +166,16 @@ export default function Discover() {
         </Card>
       </View>
 
-      <View className="flex-row gap-2 px-5 pt-3">
-        {/* ⭐ İKİ DÜĞME BİRBİRİNİ DIŞLAR (masaüstü v1.8.0): "Rastgele" tanımı
-            gereği FİLTRESİZDİR; filtre seçiliyken basılırsa seçim sessizce
-            çöpe gidiyordu. */}
-        <Button
-          kind="secondary"
-          icon="shuffle"
-          label={t("discover.random")}
-          disabled={discovering || draft.length > 0}
-          onPress={() => void apply([])}
-          className="flex-1"
-        />
-        <Button
-          kind={draft.length || (!active && !saved) ? "primary" : "secondary"}
-          icon="compass"
-          label={
-            active && !dirty
-              ? t("discover.apply")
-              : draft.length
-                ? t("discover.apply")
-                : saved && !active
-                  ? t("m.discover.newBatch")
-                  : t("discover.start")
-          }
-          busy={discovering}
-          onPress={() => {
-            if (!draft.length && !active) return void apply([]);
-            if (!draft.length) {
-              setFiltersOpen(true);
-              useToastStore.getState().show(t("discover.pickFilterFirst"), "info");
-              return;
-            }
-            void apply(draft);
-          }}
-          className="flex-1"
-        />
-      </View>
+      {/* Tek düğme: seçili filtrelerle (yoksa zevkinle) yeni parti. İki düğme varken
+          "Yeni öneriler" bazı durumlarda parti başlatmak yerine filtre seçtiriyordu. */}
+      <Button
+        kind={active && !dirty ? "secondary" : "primary"}
+        icon="compass"
+        label={t(draft.length ? "discover.apply" : active || saved ? "m.discover.newBatch" : "discover.start")}
+        busy={discovering}
+        onPress={() => void apply(draft)}
+        className="mx-5 mt-3"
+      />
 
       {error && !active ? <Text className="text-down mt-3 px-5 text-[12px]">{error}</Text> : null}
 
@@ -358,7 +328,6 @@ function SavedDiscovery({ session }: { session: DiscoverySession }) {
             />
           </View>
         </Card>
-        <Text className="text-faint mt-2 text-[12px] leading-[17px]">{t("m.discover.savedHint")}</Text>
       </View>
       {upcoming.length ? (
         <View className="pt-6">

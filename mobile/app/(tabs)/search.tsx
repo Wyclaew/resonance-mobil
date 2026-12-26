@@ -9,6 +9,7 @@ import { TrackRow } from "../../src/components/TrackRow";
 import { EmptyState, Eyebrow, Segmented } from "../../src/components/ui";
 import { cachedSearch, prewarmTop, searchLibrary, searchRemote } from "../../src/lib/fastSearch";
 import { useT } from "../../src/lib/i18n.mobile";
+import { isNetworkError } from "../../src/lib/netError";
 import {
   clearSearchHistory,
   loadSearchHistory,
@@ -100,7 +101,13 @@ export default function Search() {
         }
         setSearched(true);
       } catch (e) {
-        if (id === reqId.current) setError(e instanceof Error ? e.message : String(e));
+        if (id !== reqId.current) return;
+        console.warn("[ara] başarısız:", e);
+        // Önceki sorgunun sonuçları yenisininmiş gibi kalmasın.
+        setResults([]);
+        setHits([]);
+        setError(t(isNetworkError(e) ? "m.player.noConnection" : "m.search.failed"));
+        setSearched(true);
       } finally {
         if (id === reqId.current) setLoading(false);
       }
@@ -109,7 +116,7 @@ export default function Search() {
       clearTimeout(handle);
       if (libTimer) clearTimeout(libTimer);
     };
-  }, [query, mode]);
+  }, [query, mode, t]);
 
   // Kütüphane eşleşmeleri üstte; ağ sonuçlarında aynı parça tekrar görünmez.
   const combined = useMemo(() => {
@@ -138,10 +145,11 @@ export default function Search() {
         return;
       }
       setHistory(rememberSearch(query));
-      setResults(found);
-      setHits([]);
-      setMode("track");
-      await usePlayerStore.getState().playNow(found[0], found);
+      // Söz sonuçları ekranda kalır: yanlış şarkıysa bir sonrakine dokunulabilsin.
+      await usePlayerStore.getState().playNow(found[0]);
+    } catch (e) {
+      console.warn("[ara] sözden çalınamadı:", e);
+      useToastStore.getState().show(t(isNetworkError(e) ? "m.player.noConnection" : "m.search.failed"), "error");
     } finally {
       setLoading(false);
     }
@@ -265,7 +273,13 @@ export default function Search() {
               <TrackRow track={item} onPressTrack={play} />
             </View>
           )}
-          ListFooterComponent={loading ? <ActivityIndicator className="py-4" color={c.muted} /> : null}
+          ListFooterComponent={
+            loading ? (
+              <ActivityIndicator className="py-4" color={c.muted} />
+            ) : error ? (
+              <Text className="text-down py-4 text-center text-[13px]">{error}</Text>
+            ) : null
+          }
         />
       ) : searched && !loading ? (
         <EmptyState text={error ?? t("search.noResults")} icon={error ? "warning" : "search"} />

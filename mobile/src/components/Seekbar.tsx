@@ -41,8 +41,10 @@ export function Seekbar() {
   };
 
   const pan = Gesture.Pan()
-    .minDistance(2)
-    .onBegin((e) => {
+    // Dikey kaydırma çubuğun üstünden başlarsa sarma sayılmasın.
+    .activeOffsetX([-4, 4])
+    .failOffsetY([-14, 14])
+    .onStart((e) => {
       dragX.value = e.x;
       runOnJS(hapticSelect)();
       runOnJS(preview)(e.x);
@@ -51,12 +53,11 @@ export function Seekbar() {
       dragX.value = e.x;
       runOnJS(preview)(e.x);
     })
-    .onEnd((e) => {
+    .onEnd((e) => runOnJS(commit)(e.x))
+    .onFinalize((_e, success) => {
       dragX.value = -1;
-      runOnJS(commit)(e.x);
-    })
-    .onFinalize(() => {
-      dragX.value = -1;
+      // ⛔ BUG'DI: yarıda kesilen sürüklemede çubuk parmağın bıraktığı yerde donuyordu.
+      if (!success) runOnJS(setScrub)(null);
     });
   const tap = Gesture.Tap().onEnd((e) => runOnJS(commit)(e.x));
   const gesture = Gesture.Exclusive(pan, tap);

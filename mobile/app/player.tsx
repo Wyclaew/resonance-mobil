@@ -1,5 +1,5 @@
 import { Image } from "expo-image";
-import { isRealPlaylist } from "../src/lib/playlistRadio";
+import { isRealPlaylist } from "../src/lib/playlistProfile";
 import { router, useIsFocused } from "expo-router";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";

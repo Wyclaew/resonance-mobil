@@ -4,6 +4,7 @@ import { create } from "zustand";
 
 import { hapticSuccess } from "../lib/haptics";
 import { useT } from "../lib/i18n.mobile";
+import { addTrackToPlaylist } from "../lib/playlists";
 import { usePlaylistStore } from "../store/usePlaylistStore";
 import { useToastStore } from "../store/useToastStore";
 import { useColors } from "../theme";
@@ -49,8 +50,9 @@ export function AddToPlaylistSheet() {
     try {
       let added = 0;
       for (const tr of tracks) {
-        if (await usePlaylistStore.getState().addTrack(playlistId, tr)) added++;
+        if (await addTrackToPlaylist(playlistId, tr)) added++;
       }
+      if (added) await usePlaylistStore.getState().refresh(); // bir kez: 100 şarkıda 100 tazeleme olmasın
       const already = tracks.length - added;
       if (!added) {
         // Kullanıcı isteği: zaten listedeyse sessizce "eklendi" deme.

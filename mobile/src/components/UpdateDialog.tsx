@@ -71,7 +71,7 @@ export function UpdateDialog() {
               className="h-16 w-16 items-center justify-center rounded-2xl"
               style={{ backgroundColor: c.accent }}
             >
-              <BarMark size={30} alive color="#ffffff" />
+              <BarMark size={30} alive color={c.onAccent} />
             </View>
             <Text
               className="text-accent mt-4 text-[11px]"
@@ -117,12 +117,12 @@ export function UpdateDialog() {
             <Pressable
               onPress={() => void start()}
               disabled={phase === "downloading"}
-              android_ripple={{ color: alpha("#ffffff", 0.2) }}
+              android_ripple={{ color: alpha(c.onAccent, 0.2) }}
               className="h-14 flex-row items-center justify-center overflow-hidden rounded-2xl"
               style={{ backgroundColor: c.accent, opacity: phase === "downloading" ? 0.7 : 1 }}
             >
-              <Icon name="download" size={20} color="#ffffff" />
-              <Text className="ml-2 text-[16px]" style={{ color: "#ffffff", fontFamily: "Inter_600SemiBold" }}>
+              <Icon name="download" size={20} color={c.onAccent} />
+              <Text className="ml-2 text-[16px]" style={{ color: c.onAccent, fontFamily: "Inter_600SemiBold" }}>
                 {phase === "failed"
                   ? t("error.retry")
                   : phase === "ready"
@@ -157,7 +157,7 @@ function Chip({ text, muted }: { text: string; muted?: boolean }) {
     >
       <Text
         className="text-[12px]"
-        style={{ fontFamily: "JetBrainsMono_500Medium", color: muted ? c.muted : "#ffffff" }}
+        style={{ fontFamily: "JetBrainsMono_500Medium", color: muted ? c.muted : c.onAccent }}
       >
         {`v${text}`}
       </Text>

@@ -571,6 +571,8 @@ function About() {
               const info = await checkForUpdate({ manual: true });
               if (info) useUpdate.getState().prompt(info);
               else useToastStore.getState().show(t("m.update.upToDate", { version }), "info");
+            } catch {
+              useToastStore.getState().show(t("m.update.checkFailed"), "error");
             } finally {
               setChecking(false);
             }

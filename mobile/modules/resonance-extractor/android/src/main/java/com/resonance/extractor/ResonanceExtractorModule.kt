@@ -3,9 +3,12 @@ package com.resonance.extractor
 import com.doublesymmetry.trackplayer.service.ResonanceControl
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
@@ -28,6 +31,13 @@ import org.schabi.newpipe.extractor.InfoItem
  */
 class ResonanceExtractorModule : Module() {
 
+    /**
+     * Ağ bekleyen işler. Expo sıradan `AsyncFunction`'ları TEK iş parçacığında sırayla
+     * koşturuyor: radyo ya da ısıtma sürerken dokunulan şarkının adresi arkada bekliyordu.
+     */
+    private val io = CoroutineScope(Dispatchers.IO + SupervisorJob())
+
+    @Synchronized
     private fun ensureInit() {
         if (NewPipe.getDownloader() == null) {
             NewPipe.init(NewPipeDownloader, Localization("tr", "TR"), ContentCountry("TR"))
@@ -101,10 +111,12 @@ class ResonanceExtractorModule : Module() {
     override fun definition() = ModuleDefinition {
         Name("ResonanceExtractor")
 
+        OnDestroy { io.cancel() }
+
         /** Bir videonun çalınabilir ses adresleri. */
         AsyncFunction("resolve") { videoId: String ->
             resolveOne(videoId)
-        }
+        }.runOnQueue(io)
 
         /**
          * ⭐ Toplu adres çözümü (masaüstündeki `prewarm_urls` karşılığı).
@@ -123,7 +135,7 @@ class ResonanceExtractorModule : Module() {
                     }.awaitAll()
                 }
             }
-        }
+        }.runOnQueue(io)
 
         /**
          * ⭐ Öneri kaynağı: YouTube Music radyosu (RDAMVM). Seed = VİDEO ID.
@@ -137,7 +149,7 @@ class ResonanceExtractorModule : Module() {
                 .filterIsInstance<StreamInfoItem>()
                 .mapNotNull { itemToTrack(it) }
                 .take(limit.coerceIn(1, 100))
-        }
+        }.runOnQueue(io)
 
         /**
          * Arama. `musicOnly` = YouTube Music "şarkılar" sekmesi: süre ve sanatçı
@@ -152,7 +164,7 @@ class ResonanceExtractorModule : Module() {
                 .filterIsInstance<StreamInfoItem>()
                 .mapNotNull { itemToTrack(it) }
                 .take(limit.coerceIn(1, 50))
-        }
+        }.runOnQueue(io)
 
         /**
          * YT Music'te ÇALMA LİSTESİ araması (küratörlü tür listeleri). Masaüstündeki
@@ -166,7 +178,7 @@ class ResonanceExtractorModule : Module() {
                 .filterIsInstance<org.schabi.newpipe.extractor.playlist.PlaylistInfoItem>()
                 .take(limit.coerceIn(1, 20))
                 .map { mapOf("url" to it.url, "name" to (it.name ?: "")) }
-        }
+        }.runOnQueue(io)
 
         /**
          * Pil kısıtlamasından muaf mı? Xiaomi/MIUI gibi sistemler muaf olmayan
@@ -198,7 +210,7 @@ class ResonanceExtractorModule : Module() {
         /** YouTube'un parça başına ses yüksekliği ölçümü (LUFS). */
         AsyncFunction("loudness") { videoId: String ->
             Loudness.measure(videoId)
-        }
+        }.runOnQueue(io)
 
         /**
          * Telefondaki müzik dosyaları (MediaStore). İzin JS tarafında istenir
@@ -207,7 +219,7 @@ class ResonanceExtractorModule : Module() {
         AsyncFunction("scanLocal") { limit: Int ->
             val context = appContext.reactContext ?: throw IllegalStateException("bağlam yok")
             LocalAudio.scan(context, limit.coerceIn(1, 5000))
-        }
+        }.runOnQueue(io)
 
         /** Bir YouTube/YT Music listesinin parçaları (içe aktarma + tür havuzu). */
         AsyncFunction("playlist") { playlistUrl: String, limit: Int ->
@@ -225,6 +237,6 @@ class ResonanceExtractorModule : Module() {
                 "name" to (extractor.name ?: ""),
                 "tracks" to items.mapNotNull { itemToTrack(it) }.take(limit)
             )
-        }
+        }.runOnQueue(io)
     }
 }

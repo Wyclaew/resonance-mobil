@@ -61,11 +61,12 @@ SplashScreen.setOptions({ fade: true, duration: 150 });
  */
 export default function RootLayout() {
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [ready, setReady] = useState(false);
   const [themeReady, setThemeReady] = useState(false);
   // Archivo = başlık sesi, Inter = gövde (masaüstüyle ortak),
   // JetBrains Mono = veri (karma, süre, gerekçe).
-  const [fontsReady] = useFonts({
+  const [fontsReady, fontError] = useFonts({
     Archivo_700Bold,
     Archivo_800ExtraBold,
     Inter_400Regular,
@@ -109,7 +110,7 @@ export default function RootLayout() {
         setError(e instanceof Error ? e.message : String(e));
       }
     })();
-  }, []);
+  }, [attempt]);
 
   useEffect(() => {
     void SplashScreen.hideAsync().catch(() => {});
@@ -123,11 +124,22 @@ export default function RootLayout() {
           {t("m.boot.failed")}
         </Text>
         <Text className="text-muted mt-2 text-center text-[13px]">{error}</Text>
+        <Button
+          label={t("error.retry")}
+          kind="primary"
+          className="mt-6"
+          onPress={() => {
+            setError(null);
+            setAttempt((n) => n + 1);
+          }}
+        />
+        <Button label={t("m.report.send")} kind="ghost" icon="fileUp" className="mt-3" onPress={() => void sendReport({ error })} />
       </View>
     );
   }
 
-  const booted = ready && fontsReady;
+  // Yazı tipi okunamazsa sistem yazısıyla açıl; açılış ekranında kalma.
+  const booted = ready && (fontsReady || !!fontError);
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       {booted ? <App colors={colors} /> : null}

@@ -66,10 +66,10 @@ kimlikleri), `navigator.language` (yoksa arayüz dili HEP "en" düşüyordu).
 `usePlaylistStore.ts`… **tek satır değişmeden** çalışır. Takma ad iki yerde tanımlı:
 `metro.config.js` + `tsconfig.json`.
 
-`scripts/sync-core.py` — kopyaları tazeler (32 dosya izleniyor; kaynak bulunamazsa ÇIKIŞ 1 — eskiden
+`scripts/sync-core.py` — kopyaları tazeler (kaynak kodu, `docs/LEARNING.md` ve ortak örnekler izleniyor; kaynak bulunamazsa ÇIKIŞ 1 — eskiden
 yanlışlıkla "aynı ✅" diyordu). ⚠️ SIRA: önce `gen-migrations.py`, sonra `sync-core.py`.
 `scripts/gen-migrations.py` — masaüstünün `lib.rs` migration'larını TS'e çevirir
-(**şema tek kaynaktan**; v1–v10, senkron buna dayanır).
+(**şema tek kaynaktan**; v1–v13, senkron buna dayanır).
 `scripts/gen-icons.py` — uygulama/uyarlanabilir/tek renk ikon + açılış işareti,
 masaüstünün `src-tauri/app-icon.svg` geometrisinden (Pillow; SVG aracı yok).
 
@@ -317,9 +317,8 @@ interop'una takılıyor. Gerekçe ve hata metinleri: `docs/FAZ0-SES-YOLU.md` §4
   filtre listesinde yok, YT Music'te o adla liste aranır) atanır → önerili karışıkta tohumlar o
   tarzın havuzundan + listede o tarzda görülen kendi sanatçılarından; tarzlı listede genel öneriye
   DÜŞÜLMEZ. `isolate` (varsayılan AÇIK): liste dinlemesi `context = "filter"` ile yazılır →
-  genel zevke yalnız %20 (paylaşılan motor kuralı), oturum modu da kaymaz. Liste kendi
-  sanatçı puanlarını öğrenir (≥%70 dinlenen +1, <%25'te geçilen −1, ±5 sınır). Cihaza özel
-  (localStorage), SENKRONLANMAZ. Ölçüldü: Favorite Songs + "phonk" → KSLV, Phonk Time, ZXKAI…
+  genel zevke az sayılır, oturum modu da kaymaz. 1.1.0'dan beri tarz `playlists.style_json`'da,
+  liste zevki ise dinleme geçmişinden türetilir; ikisi de masaüstüyle ORTAK (`docs/LEARNING.md`). Ölçüldü: Favorite Songs + "phonk" → KSLV, Phonk Time, ZXKAI…
   tohumları, sıraya phonk önerileri; dinleme `play_history.context = filter`.
 - ⛔ **Listede ortadayken arama → ekran bozuluyordu**: arama kutusu listenin BAŞLIĞINDAYDI;
   ekran dışındaki kutu odaklanıp liste kısalınca kaydırma konumu aşağıda kalıyordu. Kutu artık
@@ -336,8 +335,8 @@ interop'una takılıyor. Gerekçe ve hata metinleri: `docs/FAZ0-SES-YOLU.md` §4
 - ⭐ **v1.0.5 (2026-11, kullanıcı istekleri + Spotify'dan fikirler):** liste adına dokununca yerinde
   düzenleme (menüdeki "yeniden adlandır" kalktı) · liste sıralama çipleri + "indirilenler" · liste sonunda
   "bu listeye önerilenler" (`PlaylistSuggestions`, liste radyosuyla aynı kaynak, `recordRecommended` YAZMAZ) ·
-  çalan öneride "listeye ekle" · sırayı temizle / yeniden karıştır · "30 gün önerme" (`lib/snooze.ts`,
-  `songCore` anahtarlı, cihaza özel; `excludeCores` yoluyla tüm önerilere uygulanır) · zaten listedeyse
+  çalan öneride "listeye ekle" · sırayı temizle / yeniden karıştır · "30 gün önerme" (1.1.0'dan beri `lib/recBlocks.ts`,
+  `songCore` anahtarlı ayar satırı, senkronlanır; ortak motor uygular) · zaten listedeyse
   "zaten var" bildirimi · bildirimler ÜSTTE, kaydırarak kapanır (çarpı yok) · açılış animasyonu
   (`LaunchIntro`) · arama: önce kütüphane (yerel SQL, her tuşta) + 10 dk sorgu
   önbelleği + ilk sonucun adresini ısıtma (`lib/fastSearch.ts`), bekleme 450 → 300 ms.
@@ -350,7 +349,7 @@ interop'una takılıyor. Gerekçe ve hata metinleri: `docs/FAZ0-SES-YOLU.md` §4
   v1.9.6+ dinleyicisi uygular. Konum tahmini (`updated_at`'ten beri geçen süre); 3 dk yazılmayan "çalıyor"
   satırı kapanmış sayılır.
 - ⭐ **v1.0.5 ikinci yarı (araştırma ajanı + Spotify APK incelemesi):** kilit ekranında 👍👎⬇ sonrası kısa
-  titreşim · liste profili: öneri sıklığı (`everyN`), "bu listede önerme" (`blockedCores`, `recommendFor`
+  titreşim · liste profili: öneri sıklığı (`everyN`), "bu listede önerme" (`recBlocks.ts`, `recommendFor`
   sonunda süzülür), "listeyi çevrimdışı tut" (`keepOffline` + `resonance.offlineLists` dizini, Wi-Fi işinde
   eksikler iner) · ana sayfada "Bu saatin şarkıları" (`lib/hourly.ts`) · sözler diske (`Paths.document/lyrics`,
   yalnız bulunanlar) · başlangıç tamponu 2.5 → 1.5 sn (Spotify) · satıra dokununca adres ısıtma (`onPressIn`,

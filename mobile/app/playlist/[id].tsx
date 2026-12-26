@@ -16,10 +16,12 @@ import { hapticSuccess, hapticWarn } from "../../src/lib/haptics";
 import { useLang, useT } from "../../src/lib/i18n.mobile";
 import { filterById } from "../../src/lib/filters";
 import { cooldownRemaining } from "../../src/lib/karma";
-import { getProfile, setKeepOffline, usePlaylistProfiles } from "../../src/lib/playlistProfile";
+import { setKeepOffline, updatePlaylistPrefs, usePlaylistPrefs } from "../../src/lib/playlistPrefs";
+import { usePlaylistStyle } from "../../src/lib/playlistStyleSync";
 import * as pl from "../../src/lib/playlists";
 import { onTracksRepaired } from "../../src/lib/repairTracks";
 import { encodePlaylist } from "../../src/lib/share";
+import { fold } from "../../src/lib/versionMatch";
 import { KARMA_EVENT, type KarmaEventDetail } from "../../src/lib/vote";
 import { useDownloadStore } from "../../src/store/useDownloadStore";
 import { usePlayerStore } from "../../src/store/usePlayerStore";
@@ -74,7 +76,6 @@ export default function PlaylistScreen() {
   const [playlist, setPlaylist] = useState<Playlist | null>(null);
   const [tracks, setTracks] = useState<PlaylistTrack[]>([]);
   const [loaded, setLoaded] = useState(false);
-  const [sortKey, setSortKey] = useState<SortKey>("manual");
   const [onlyDownloaded, setOnlyDownloaded] = useState(false);
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
@@ -83,6 +84,9 @@ export default function PlaylistScreen() {
   const [newName, setNewName] = useState("");
   const [reorder, setReorder] = useState(false);
   const [reachedEnd, setReachedEnd] = useState(false);
+  const { keepOffline, sort } = usePlaylistPrefs(id);
+  const sortKey = SORT_KEYS.find((k) => k === sort) ?? "manual";
+  const setSortKey = (key: SortKey) => id && updatePlaylistPrefs(id, { sort: key });
   const downloaded = useDownloadStore((s) => s.downloaded);
   const cover = useCovers((s) => (id ? s.covers[id] : undefined));
 
@@ -105,8 +109,8 @@ export default function PlaylistScreen() {
   const shown = useMemo(() => {
     const sorted = sortTracks(tracks, sortKey, lang);
     const available = onlyDownloaded ? sorted.filter((tr) => tr.source === "local" || downloaded.has(tr.id)) : sorted;
-    const q = query.trim().toLowerCase();
-    return q ? available.filter((tr) => tr.title.toLowerCase().includes(q) || tr.artist.toLowerCase().includes(q)) : available;
+    const q = fold(query.trim());
+    return q ? available.filter((tr) => fold(tr.title).includes(q) || fold(tr.artist).includes(q)) : available;
   }, [tracks, sortKey, onlyDownloaded, downloaded, lang, query]);
   const trackIds = useMemo(() => new Set(tracks.map((tr) => tr.id)), [tracks]);
   // Satırlara SABİT geri çağrılar (TrackRow `memo`'su işlesin); güncel liste ref'ten okunur.
@@ -136,12 +140,7 @@ export default function PlaylistScreen() {
     if (searching) listRef.current?.scrollToOffset({ offset: 0, animated: false });
   }, [searching, query, listRef]);
 
-  // Profil depoya etkiyle yüklenir (render sırasında depo güncellenmesin).
-  const stored = usePlaylistProfiles((st) => (id ? st.profiles[id] : undefined));
-  useEffect(() => {
-    if (id) getProfile(id);
-  }, [id]);
-  const profile = stored ?? { filters: [], styles: [], isolate: true, artists: {}, everyN: 0, blockedCores: [], keepOffline: false };
+  const profile = usePlaylistStyle(id);
   const styleLabel = [
     ...profile.styles,
     ...profile.filters.map((f) => {
@@ -401,6 +400,7 @@ export default function PlaylistScreen() {
             right={
               reorder ? (
                 <View className="flex-row">
+                  <IconButton name="toTop" label={t("m.playlist.toTop")} size={18} disabled={index === 0} onPress={() => void move(index, 0)} />
                   <IconButton name="chevronUp" label="↑" size={18} disabled={index === 0} onPress={() => void move(index, index - 1)} />
                   <IconButton name="chevronDown" label="↓" size={18} disabled={index === shown.length - 1} onPress={() => void move(index, index + 1)} />
                 </View>
@@ -462,12 +462,12 @@ export default function PlaylistScreen() {
         ) : null}
         <SheetAction
           icon="hardDrive"
-          label={profile.keepOffline ? t("m.offline.off") : t("m.offline.on")}
+          label={keepOffline ? t("m.offline.off") : t("m.offline.on")}
           sub={t("m.offline.sub")}
           onPress={() => {
             setMenu(false);
             if (!id) return;
-            const on = !profile.keepOffline;
+            const on = !keepOffline;
             setKeepOffline(id, on);
             if (on) {
               void useDownloadStore

@@ -11,6 +11,7 @@ import { KARMA_EVENT, voteCurrent, type KarmaEventDetail } from "../lib/vote";
 import { useToastStore } from "../store/useToastStore";
 import { useColors } from "../theme";
 import type { QueueItem } from "../types";
+import { useAddToPlaylist } from "./AddToPlaylistSheet";
 import { Icon } from "./Icon";
 
 /**
@@ -70,7 +71,8 @@ export function KarmaControl({ item }: { item: QueueItem }) {
 
   async function vote(dir: 1 | -1) {
     if (!votable) {
-      useToastStore.getState().show(t("m.karma.notVotable"), "info");
+      // Oy bir listeye yazılır → önce listeye ekle.
+      useAddToPlaylist.getState().open(item);
       return;
     }
     if (onCooldown) {

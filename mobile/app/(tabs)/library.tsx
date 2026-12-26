@@ -37,7 +37,6 @@ export default function Library() {
   useFocusEffect(
     useCallback(() => {
       void usePlaylistStore.getState().refresh();
-      void useCovers.getState().refresh();
       void (async () => {
         const db = await getDb();
         const rows = await db.select<{ n: number }[]>(
@@ -108,7 +107,6 @@ export default function Library() {
       </Section>
 
       <Section title={t("smart.header")}>
-        <Text className="text-muted -mt-1 mb-2 px-5 text-[12px]">{t("m.smart.headerDesc")}</Text>
         {SMART_LISTS.map((l) => (
           <Pressable
             key={l.id}
@@ -122,9 +120,6 @@ export default function Library() {
             <View className="ml-3.5 flex-1">
               <Text className="text-text text-[14px]" style={{ fontFamily: "Inter_500Medium" }} numberOfLines={1}>
                 {t(l.labelKey)}
-              </Text>
-              <Text className="text-muted text-[12px]" numberOfLines={1}>
-                {t(l.descKey)}
               </Text>
             </View>
           </Pressable>

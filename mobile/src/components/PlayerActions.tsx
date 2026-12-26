@@ -3,7 +3,7 @@ import { View } from "react-native";
 
 import { useSleepTimer } from "../audio/sleepTimer";
 import { useT } from "../lib/i18n.mobile";
-import { isRealPlaylist } from "../lib/playlistRadio";
+import { isRealPlaylist } from "../lib/playlistProfile";
 import { usePlayerStore, DISCOVERY_ID } from "../store/usePlayerStore";
 import { usePlaylistStore } from "../store/usePlaylistStore";
 import type { QueueItem } from "../types";

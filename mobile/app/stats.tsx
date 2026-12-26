@@ -21,14 +21,19 @@ export default function Stats() {
   const bottom = useBottomSpace(false);
   const [range, setRange] = useState<7 | 30 | 365>(30);
   const [data, setData] = useState<RangeStats | null>(null);
+  const [failed, setFailed] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
       let alive = true;
       setData(null);
+      setFailed(false);
       void statsFor(range)
         .then((d) => alive && setData(d))
-        .catch((e) => console.error("[istatistik] okunamadı:", e));
+        .catch((e) => {
+          console.error("[istatistik] okunamadı:", e);
+          if (alive) setFailed(true);
+        });
       return () => {
         alive = false;
       };
@@ -54,7 +59,9 @@ export default function Stats() {
           />
         </View>
 
-        {!data ? (
+        {failed ? (
+          <EmptyState icon="warning" text={t("error.title")} />
+        ) : !data ? (
           <ActivityIndicator color={c.accent} style={{ marginTop: 40 }} />
         ) : !data.plays ? (
           <EmptyState icon="chart" text={t("stats.empty")} />

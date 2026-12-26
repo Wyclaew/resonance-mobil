@@ -122,7 +122,8 @@ export default function Wrapped() {
         [from, to]
       ),
       db.select<{ d: number }[]>(
-        `SELECT DISTINCT CAST(played_at / 86400000 AS INTEGER) AS d
+        // Gün YERELDİR: UTC gününde gece yarısından sonraki dinlemeler önceki güne sayılıyordu.
+        `SELECT DISTINCT CAST(julianday(played_at / 1000, 'unixepoch', 'localtime', 'start of day') AS INTEGER) AS d
            FROM play_history WHERE played_at >= $1 AND played_at < $2 ORDER BY d ASC`,
         [from, to]
       ),

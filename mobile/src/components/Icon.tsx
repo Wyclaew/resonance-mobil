@@ -8,6 +8,7 @@ import ArrowBigDown from "lucide-react-native/icons/arrow-big-down";
 import ArrowBigUp from "lucide-react-native/icons/arrow-big-up";
 import ArrowDownUp from "lucide-react-native/icons/arrow-down-up";
 import ArrowLeft from "lucide-react-native/icons/arrow-left";
+import ArrowUpToLine from "lucide-react-native/icons/arrow-up-to-line";
 import AudioLines from "lucide-react-native/icons/audio-lines";
 import Ban from "lucide-react-native/icons/ban";
 import Bug from "lucide-react-native/icons/bug";
@@ -91,6 +92,7 @@ const ICONS = {
   archiveRestore: ArchiveRestore,
   arrowDownUp: ArrowDownUp,
   back: ArrowLeft,
+  toTop: ArrowUpToLine,
   ban: Ban,
   bars: AudioLines,
   bug: Bug,

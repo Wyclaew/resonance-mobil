@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { adoptRemote, useRemoteQueues } from "../../src/components/DevicePicker";
 import { Icon } from "../../src/components/Icon";
 import { useBottomSpace } from "../../src/components/MiniPlayer";
+import { useTrackSheet } from "../../src/components/TrackSheet";
 import { Artwork, Button, Card, EmptyState, Eyebrow, IconButton, Mosaic, Section } from "../../src/components/ui";
 import { useCovers } from "../../src/store/useCovers";
 import { getDb } from "../../src/lib/db";
@@ -48,11 +49,16 @@ export default function Home() {
   const load = useCallback(async () => {
     try {
       setNow(new Date());
-      const [r] = await Promise.all([getRecentTracks(12), buildTasteProfile()]);
+      const [r, week, hour] = await Promise.all([
+        getRecentTracks(12),
+        weekDiscoveries(10),
+        tracksForThisHour(10),
+        buildTasteProfile(),
+      ]);
       setRecent(r);
+      setFresh(week);
+      setHourly(hour);
       setPredicted(predictedStyles(3));
-      setFresh(await weekDiscoveries(10));
-      setHourly(await tracksForThisHour(10));
     } catch (e) {
       console.warn("[ana sayfa] yüklenemedi:", e);
     }
@@ -147,9 +153,6 @@ export default function Home() {
 
       {predicted.length ? (
         <Section title={t("home.forNow")}>
-          <Text className="text-muted -mt-1 mb-3 px-5 text-[13px] leading-5">
-            {t("home.forNowBody", { styles: predicted.join(" · ") })}
-          </Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 20 }}>
             {predicted.map((a) => (
               <Pressable
@@ -228,9 +231,6 @@ export default function Home() {
               <Text className="text-text mt-3 text-[14px] leading-[18px]" style={{ fontFamily: "Inter_600SemiBold" }} numberOfLines={2}>
                 {t(l.labelKey)}
               </Text>
-              <Text className="text-muted mt-1 text-[11px] leading-[15px]" numberOfLines={2}>
-                {t(l.descKey)}
-              </Text>
             </Pressable>
           ))}
         </ScrollView>
@@ -251,6 +251,7 @@ function Shelf({ tracks }: { tracks: Track[] }) {
         <Pressable
           key={tr.id}
           onPress={() => void usePlayerStore.getState().playNow(tr, tracks)}
+          onLongPress={() => useTrackSheet.getState().open(tr)}
           className="w-[132px] active:opacity-80"
         >
           <Artwork uri={tr.thumbnail} size={132} radius={10} />

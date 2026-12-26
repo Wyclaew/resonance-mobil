@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
 
 import { useT } from "../lib/i18n.mobile";
-import { suggestForPlaylist } from "../lib/playlistRadio";
+import { suggestForPlaylist } from "../lib/listRecommend";
 import type { Recommendation } from "../lib/recommender";
 import { usePlayerStore } from "../store/usePlayerStore";
 import { usePlaylistStore } from "../store/usePlaylistStore";

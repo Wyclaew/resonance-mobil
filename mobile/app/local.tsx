@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, FlatList, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, FlatList, TextInput, View } from "react-native";
 
 import { FastScroller, GoToPlaying, useFastScroll } from "../src/components/FastScroller";
 import { useBottomSpace } from "../src/components/MiniPlayer";
@@ -79,8 +79,7 @@ export default function LocalMusic() {
           contentContainerStyle={{ paddingBottom: bottom, paddingHorizontal: 4 }}
           ListHeaderComponent={
             <View className="px-4 pb-2" onLayout={scroll.onHeaderLayout}>
-              <Text className="text-muted text-[13px] leading-5">{t("m.import.localDesc")}</Text>
-              <View className="mt-3 flex-row items-center justify-between">
+              <View className="flex-row items-center justify-between">
                 <Eyebrow>{t("m.local.files", { n: tracks.length })}</Eyebrow>
                 <Button small kind="secondary" icon="listPlus" label={t("m.local.toList")} busy={saving} onPress={saveAll} />
               </View>

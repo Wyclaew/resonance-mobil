@@ -17,6 +17,14 @@ senkron oturumu kapalı. Gerçek telefonda denenmeyenler en sonda.
 - **Bağlantı beklerken duraklatma yok sayılıyordu.** `whenOnline` geri çağrıları `wantsPlayback()` ister;
   yoksa uyku zamanlayıcı dolduktan sonra ağ gelince müzik gece yeniden başlardı.
 - **Uzaktan PLAY `toggle` değildir.** Çalarken gelen ikinci PLAY müziği durduruyordu (`service.ts`, `playOnly`).
+- **`current` sesten önce değişir.** Dokunulan şarkının adresi çözülene dek kulakta eskisi çalar. Dinleme
+  konumunu yalnız `usePlayerStore.ts` → `heard()` verir; doğrudan `getProgress()` okuyan yol, eskisinin
+  süresini yeni şarkıya yazar.
+- **Kaynak kopunca `reconnect(konum)`.** `next("error")` şarkıyı bırakır; o yalnız parça bozuksa doğrudur.
+- **`whenOnline` 10 dakikadan sonra yoklamaz,** yalnız ağ olayını dinler. Her denemede kilidi uzatmak
+  çevrimdışı telefonu gece boyu uyanık tutuyordu.
+- **Yerel `AsyncFunction` tek iş parçacığında sırayla koşar.** Ağ bekleyen her yeni köprü işlevine
+  `.runOnQueue(io)` ekle (`ResonanceExtractorModule.kt`); yoksa dokunulan şarkı radyonun arkasında bekler.
 
 ## Veri
 - **Migration ve `user_version` aynı transaction'da** (`src/lib/dbMigrate.ts`). Ayrıyken yarıda kesilen
@@ -31,6 +39,11 @@ senkron oturumu kapalı. Gerçek telefonda denenmeyenler en sonda.
 ## Masaüstü çekirdeği
 - **Klasörden değil commit'ten eşitle:** `gen-migrations.py --ref <commit>`, sonra `sync-core.py --ref <commit>`.
   Klasörden okumak, masaüstünde o an yarım duran işi de alırdı.
+- **Öğrenme kuralı mobilde yazılmaz.** `src/lib/learning/`, `docs/LEARNING.md` ve `mobile/test/fixtures/learning/`
+  masaüstünden bayt bayt gelir; `test/learning.test.mjs` aynı örnekleri koşar. Kural değişecekse masaüstünde
+  değişir, `LEARNING_VERSION` artar, iki depo birlikte yayınlanır.
+- **"Önerme" işaretleri ayar satırıdır** (`rec.snooze.*`, `playlist.block.*`, `playlist.prior.*`) ve senkronlanır.
+  Telefonun eski yerel kayıtlarını `recBlocksMigrate.ts` bir kez taşır.
 - **Uzaktan oyda `payload` düz parça kimliğidir.** Masaüstü onu çalan parçanın kimliğiyle karşılaştırır;
   JSON gönderilirse her oy sessizce yok sayılır (`remoteControl.ts`).
 - **`recordPlay`'e kaynağı ver:** liste kimliği, `{ isRec, seedArtist }` ve bağlam. Akıllı liste `smart:<id>`,

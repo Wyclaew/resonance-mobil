@@ -9,7 +9,7 @@ import { TrackRow } from "../../src/components/TrackRow";
 import { Button, Card, EmptyState, Eyebrow, Stat, TopBar } from "../../src/components/ui";
 import { acceptanceRate, buildAcceptance } from "../../src/lib/acceptance";
 import { getDb } from "../../src/lib/db";
-import { date, duration, pct } from "../../src/lib/fmt";
+import { duration, pct } from "../../src/lib/fmt";
 import { useLang, useT } from "../../src/lib/i18n.mobile";
 import { loadArtistPrefs } from "../../src/lib/prefs";
 import { usePlayerStore } from "../../src/store/usePlayerStore";
@@ -121,16 +121,6 @@ export default function ArtistScreen() {
                   <Stat value={duration(totals.ms, lang)} label={t("stats.listened")} />
                   {rate !== null ? <Stat value={pct(rate, lang)} label={t("taste.acceptRate")} accent /> : null}
                 </View>
-                <Text className="text-muted mt-3 text-[12px] leading-[17px]">
-                  {t("artist.historyBody", {
-                    plays: totals.plays,
-                    total: duration(totals.ms, lang),
-                    first: date(totals.first, lang),
-                  })}
-                </Text>
-                {rate !== null ? (
-                  <Text className="text-muted mt-1 text-[12px]">{t("artist.acceptance", { pct: Math.round(rate * 100) })}</Text>
-                ) : null}
               </>
             ) : (
               <Text className="text-muted mt-2 text-[13px]">{t("artist.noHistory")}</Text>
