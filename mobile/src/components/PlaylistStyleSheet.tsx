@@ -8,6 +8,7 @@ import { useT } from "../lib/i18n.mobile";
 import { LIST_BLOCK_PREFIX, loadRecBlocks } from "../lib/recBlocks";
 import { setSetting } from "../lib/settings";
 import { getPlaylistPrefs, updatePlaylistPrefs } from "../lib/playlistPrefs";
+import { listArtistNames } from "../lib/artistNames";
 import { buildPlaylistTaste, getPlaylistStyle } from "../lib/playlistProfile";
 import { savePlaylistStyle } from "../lib/playlistStyleSync";
 import { usePlayerStore } from "../store/usePlayerStore";
@@ -65,8 +66,8 @@ export function PlaylistStyleSheet() {
     setLearned([]);
     let open = true;
     void loadRecBlocks().then((b) => open && setBlockedCores([...(b.byList.get(playlist.id) ?? [])]));
-    void buildPlaylistTaste(playlist.id)
-      .then((taste) => open && setLearned([...taste.artists]))
+    void Promise.all([buildPlaylistTaste(playlist.id), listArtistNames(playlist.id)])
+      .then(([taste, names]) => open && setLearned([...taste.artists].map(([key, v]) => [names.get(key) ?? key, v])))
       .catch((e) => console.warn("[liste tarzı] öğrenilenler okunamadı:", e));
     return () => {
       open = false;

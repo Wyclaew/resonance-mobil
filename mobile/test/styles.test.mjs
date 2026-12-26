@@ -5,6 +5,7 @@ import test, { beforeEach } from "node:test";
 import { cloud, raw } from "./stubs/styles.mjs";
 import { buildPlaylistTaste, getPlaylistStyle } from "../src/lib/playlistProfile.ts";
 import { loadPlaylistStyles, migrateLocalStyles, savePlaylistStyle } from "../src/lib/playlistStyleSync.ts";
+import { listArtistNames } from "../src/lib/artistNames.ts";
 import { loadListPrior, loadRecBlocks } from "../src/lib/recBlocks.ts";
 import { migrateRecBlocks } from "../src/lib/recBlocksMigrate.ts";
 import { useSettingsStore } from "../src/store/useSettingsStore.ts";
@@ -107,4 +108,11 @@ test("eski sayaç liste zevkine zayıf önsel olarak girer", async () => {
   const taste = await buildPlaylistTaste(id);
   const score = taste.artists.get("kslv");
   assert.ok(score > 0 && score <= 4, String(score));
+});
+
+test("öğrenilen sanatçı ekranda okunur adıyla görünür", async () => {
+  raw.prepare("INSERT OR REPLACE INTO tracks (id, source, source_id, title, artist, added_at) VALUES ('t1', 'local', 'u', 'Deneme', 'Işık Tonu 1', 1)").run();
+  raw.prepare("INSERT INTO playlist_tracks (playlist_id, track_id, position, added_at) VALUES (?, 't1', 0, 1)").run(id);
+  const [key] = (await buildPlaylistTaste(id)).artists.keys();
+  assert.equal((await listArtistNames(id)).get(key), "Işık Tonu 1");
 });

@@ -387,7 +387,14 @@ export default function PlaylistScreen() {
           id && tracks.length ? (
             // Aramada/sıralarken GİZLİ ama takılı kalır: yeniden takılınca öneriler sıfırdan çekilmesin.
             <View style={{ display: query.trim() || reorder ? "none" : "flex" }}>
-              <PlaylistSuggestions playlistId={id} excludeIds={trackIds} active={reachedEnd} onAdded={() => void load()} />
+              <PlaylistSuggestions
+                // Tarz değişince eski tarzın önerileri kalmasın.
+                key={styleLabel}
+                playlistId={id}
+                excludeIds={trackIds}
+                active={reachedEnd}
+                onAdded={() => void load()}
+              />
             </View>
           ) : null
         }
