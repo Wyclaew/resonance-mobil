@@ -14,6 +14,7 @@ import {
   getSupabase,
   resetPassword,
   resetSupabase,
+  savedEmail,
   signIn,
   signOut,
   signUp,
@@ -64,8 +65,8 @@ export default function Account() {
       setUserEmail(mail);
       if (mail) setNeedsFirst(await needsFirstSync().catch(() => false));
     };
-    void sb.auth.getSession().then(({ data }) => apply(data.session?.user.email ?? null));
-    const { data: sub } = sb.auth.onAuthStateChange((_e, session) => void apply(session?.user.email ?? null));
+    void sb.auth.getSession().then(({ data }) => apply(data.session?.user.email ?? savedEmail()));
+    const { data: sub } = sb.auth.onAuthStateChange((_e, session) => void apply(session?.user.email ?? savedEmail()));
     return () => {
       alive = false;
       sub.subscription.unsubscribe();

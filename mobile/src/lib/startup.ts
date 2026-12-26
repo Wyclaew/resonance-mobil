@@ -10,8 +10,9 @@ import { migrateRecBlocks } from "./recBlocksMigrate";
 import { checkForUpdate } from "./updater";
 import { onTracksRepaired, repairPlaceholderTracks } from "./repairTracks";
 import { t } from "./i18n.mobile";
-import { getSupabase, wasSignOutIntentional } from "./sync/client";
-import { onPlaceholders, onRemoteApplied } from "./sync/engine";
+import { onAuthEvent, wasSignOutIntentional } from "./sync/client";
+import { onPlaceholders, onRemoteApplied, stopSync } from "./sync/engine";
+import { resumeSync } from "./syncControl";
 import { useCovers } from "../store/useCovers";
 import { restoreDownloadQueue, useDownloadStore } from "../store/useDownloadStore";
 import { DISCOVERY_ID, prewarmDiscovery, usePlayerStore } from "../store/usePlayerStore";
@@ -55,13 +56,25 @@ export function runStartupTasks(): void {
   // Başka cihazdan liste geldiyse kütüphane tazelensin; senkron yeni yer tutucu
   // açmış olabilir → kısa bir gecikmeyle onarım turu (Wi-Fi'da, turda sınırlı).
   let repairTimer: ReturnType<typeof setTimeout> | null = null;
-  onRemoteApplied(() => {
+  // Yalnız değişen tablo okunur: diğer cihaz çalarken konumu 15 saniyede bir gelir.
+  onRemoteApplied((tables) => {
+    if (tables.has("settings")) void useSettingsStore.getState().load();
+    if (!["tracks", "playlists", "playlist_tracks"].some((name) => tables.has(name))) return;
     void usePlaylistStore.getState().refresh();
-    // Başka cihazda değişen liste tarzı ve ayarlar (tema, dil, profil fotoğrafı) hemen görünsün.
-    loadStyles();
-    void useSettingsStore.getState().load();
+    loadStyles(); // başka cihazda değişen liste tarzı
     if (repairTimer) clearTimeout(repairTimer);
     repairTimer = setTimeout(() => void repairPlaceholderTracks(), 8000);
+  });
+  // ⚠️ Oturum sessizce düşebiliyor: kullanıcı senkronun çalıştığını sanmasın diye haber verilir.
+  // Süresi dolmuş oturumla internetsiz açılınca oturum ancak ağ dönünce tazelenir; o ana
+  // kadar başlamamış senkron buradan başlar. Olayın içinden supabase çağrısı kilitlenir.
+  onAuthEvent((event) => {
+    if (event === "SIGNED_OUT") {
+      stopSync();
+      if (!wasSignOutIntentional()) useToastStore.getState().show(t("sync.sessionLost"), "error");
+    } else if (event === "TOKEN_REFRESHED") {
+      setTimeout(() => void resumeSync().catch((e) => console.warn("[sync] sürdürülemedi:", e)), 0);
+    }
   });
   // Pull eksik üyelik için yer tutucu açtı → adlarını hemen doldurmaya çalış
   // (eskiden onarım yalnız açılışta ve Wi-Fi'a geçince koşuyordu).
@@ -95,14 +108,6 @@ export function runStartupTasks(): void {
 
   // Açılışın yoğun okuma anından sonra (senkron ilk turu, ana sayfa sorguları).
   setTimeout(() => void autoBackup(), 20_000);
-
-  // ⚠️ SENKRON OTURUMU SESSİZCE DÜŞEBİLİYOR (jeton süresi dolar). Masaüstünde
-  // kullanıcı senkronun çalıştığını sanıyordu; artık haber veriyoruz.
-  getSupabase()?.auth.onAuthStateChange((event) => {
-    if (event === "SIGNED_OUT" && !wasSignOutIntentional()) {
-      useToastStore.getState().show(t("sync.sessionLost"), "error");
-    }
-  });
 
   // ⭐ Yeni sürüm denetimi (kullanıcı isteği): açılışta bir kez, ağ varsa.
   // İstek küçük (GitHub Releases JSON); indirmeyi KULLANICI onaylar.

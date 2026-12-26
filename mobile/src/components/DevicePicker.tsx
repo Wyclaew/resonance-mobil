@@ -27,7 +27,9 @@ export function useRemoteQueues(): { rows: RemoteQueue[]; reload: () => Promise<
   }, []);
   useEffect(() => {
     void reload();
-    const off = onRemoteApplied(() => void reload());
+    const off = onRemoteApplied((tables) => {
+      if (tables.has("device_queue") || tables.has("now_playing")) void reload();
+    });
     const sub = AppState.addEventListener("change", (s) => s === "active" && void reload());
     return () => {
       off();

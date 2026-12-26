@@ -80,7 +80,7 @@ async function writeMeta(id: string, m: Meta): Promise<void> {
     `UPDATE tracks SET title = $1, artist = $2,
             duration_ms = CASE WHEN $3 > 0 THEN $3 ELSE duration_ms END,
             thumbnail = COALESCE($4, thumbnail),
-            updated_at = $6
+            updated_at = MAX($6, updated_at + 1)
       WHERE id = $5 AND title = ''`,
     [m.title, m.artist, m.durationMs, m.thumbnail, id, Date.now()]
   );

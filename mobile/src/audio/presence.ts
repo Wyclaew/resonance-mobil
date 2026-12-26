@@ -13,7 +13,7 @@ import type { QueueItem } from "../types";
 /**
  * Çalma durumunu iki yere yazar:
  *  1. ⭐ ÇAPRAZ CİHAZ DEVAM (buluta): `now_playing` + `device_queue`. Yazma
- *     sıklığını modüllerin KENDİSİ kısıtlıyor (15/20 sn).
+ *     sıklığını modüllerin KENDİSİ kısıtlıyor (konum 15 sn, kuyruk yalnız değişince).
  *  2. KALDIĞIN YERDEN DEVAM (cihaza): `resumeState` ayarı — masaüstüyle aynı
  *     biçim. Keşfet'se TÜM kuyruk, değilse çalanın çevresindeki pencere.
  *
@@ -36,9 +36,6 @@ const SAVE_EVERY_MS = 10_000;
 /** Normal kuyrukta saklanan pencere: çalanın 10 öncesi, 90 sonrası. */
 const WINDOW_BEFORE = 10;
 const WINDOW_AFTER = 90;
-/** Kuyruk değişmediyse buluttaki konum bu sıklıkta tazelenir (konumu `now_playing` da taşır). */
-const QUEUE_EVERY_MS = 2 * 60_000;
-let lastQueue: { queue: QueueItem[]; index: number; at: number } | null = null;
 
 /** Çalanın konumu; ses hâlâ önceki parçadaysa onun konumu yeni şarkıya yazılmasın. */
 function positionOfCurrent(st: { current: QueueItem | null; pendingStartMs: number }, engineMs: number): number {
@@ -130,7 +127,7 @@ async function publish(positionMs: number, force: boolean): Promise<void> {
   if (isDbReplacing()) return;
   const now = Date.now();
   // İlerleme olaylarının çoğu burada biter (köprü çağrısı yapılmadan). now_playing /
-  // device_queue zaten kendi 15/20 sn kısıtlarını uyguluyor.
+  // device_queue kendi kısıtlarını ayrıca uyguluyor.
   if (!force && now - lastSave < SAVE_EVERY_MS) return;
   lastSave = now;
   const body = resumeBody();
@@ -145,10 +142,8 @@ async function publish(positionMs: number, force: boolean): Promise<void> {
     const playing = (await TrackPlayer.getPlaybackState()).state === State.Playing;
     const discovery = st.radioActive && st.radioPlaylistId === DISCOVERY_ID;
     await publishNowPlaying(st.current, positionMs, playing, force);
-    // ⛔ BUG'DI: 240 şarkılık kuyruk hesapla ~107 KB; dakikada üç kez buluta gidiyordu.
-    const changed = lastQueue?.queue !== st.queue || lastQueue.index !== st.index;
-    if (!force && !changed && now - (lastQueue?.at ?? 0) < QUEUE_EVERY_MS) return;
-    lastQueue = { queue: st.queue, index: st.index, at: now };
+    // ⛔ BUG'DI: 240 şarkılık kuyruğun tamamı (hesapla ~107 KB) dakikada üç kez buluta
+    // gidiyordu. Pencere yeter; değişmeyen kuyruğu `publishDeviceQueue` kendisi yazmaz.
     const from = Math.max(0, st.index - WINDOW_BEFORE);
     await publishDeviceQueue(
       discovery ? "discovery" : "normal",
@@ -158,8 +153,7 @@ async function publish(positionMs: number, force: boolean): Promise<void> {
       // Keşfet sanal listesi uzak cihazda "liste" gibi görünmemeli.
       discovery ? null : (st.radioPlaylistId ?? st.current.playlistId ?? null),
       st.discoveryFilters,
-      st.discoverySeedArtists,
-      force
+      st.discoverySeedArtists
     );
   } catch (e) {
     // Senkron yoksa/çevrimdışıysa sessiz — çalmayı asla bozmaz.

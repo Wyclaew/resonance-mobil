@@ -81,6 +81,11 @@ export async function needsFirstSync(): Promise<boolean> {
   return false;
 }
 
+/** Oturum tazelendi: başlamamış ya da kapanmış senkronu sürdürür, çalışana dokunmaz. */
+export async function resumeSync(): Promise<void> {
+  if (!(await needsFirstSync())) await startSync();
+}
+
 /** Girişten sonra canlı senkronu başlatır; yön seçilmemişse bekler ve false döner. */
 export async function startSyncIfReady(): Promise<boolean> {
   if (await needsFirstSync()) return false;

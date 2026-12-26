@@ -77,6 +77,8 @@ const tr = {
   "player.voteCooldown": "Bu şarkı için {mins} dk sonra tekrar oy verebilirsin",
   "player.trackFailed": "Şarkı çalınamadı, atlanıyor",
   "player.loadStuck": "Şarkı yüklenemedi (zaman aşımı)",
+  "common.offline": "Çevrimdışı",
+  "player.offlineSkip": "Çevrimdışısın, indirilmiş şarkılar çalınıyor",
   "player.waitingRetry": "Bağlantı bekleniyor, müzik kendiliğinden sürecek",
   "player.retrying": "Yeniden deneniyor…",
   "player.poorOutput":
@@ -691,6 +693,7 @@ const tr = {
   "queue.addedEnd": "Sıraya eklendi: {title}",
   "lyrics.title": "Sözler",
   "lyrics.notFound": "Bu şarkı için söz bulunamadı.",
+  "lyrics.failed": "Sözler yüklenemedi.",
   "lyrics.noTrack": "Çalan bir şarkı yok.",
   "lyrics.loading": "Sözler aranıyor…",
   "lyrics.versionGap": "Sözler bu kaydın başka bir sürümüne ait olabilir; kayıksa sağdan kaydır.",
@@ -721,6 +724,11 @@ const tr = {
   "rec.contextual": "{day} bu saatlerde {seed} seviyorsun",
   "rec.favorite": "{day} bu saatlerde sevdiğin bir parça",
   "rec.fromPlaylist": "{seed} listendeki sanatçılardan biri",
+  "rec.snooze": "30 gün önerme",
+  "rec.snoozed": "{title} 30 gün önerilmeyecek",
+  "rec.blockInList": "Bu listede önerme",
+  "rec.blockedInList": "{title} bu listede artık önerilmeyecek",
+  "rec.dismissFailed": "Kaydedilemedi, yeniden dene",
   "rec.starter": "Başlangıç seçkisi: dinledikçe sana göre şekillenir",
 
   // — Günler
@@ -971,6 +979,8 @@ const en: Record<TrKey, string> = {
   "player.voteCooldown": "You can vote on this track again in {mins} min",
   "player.trackFailed": "Couldn't play the track, skipping",
   "player.loadStuck": "Track didn't load (timed out)",
+  "common.offline": "Offline",
+  "player.offlineSkip": "You're offline, playing downloaded songs",
   "player.waitingRetry": "Waiting for the connection, music will resume by itself",
   "player.retrying": "Retrying…",
   "player.poorOutput":
@@ -1561,6 +1571,7 @@ const en: Record<TrKey, string> = {
   "queue.addedEnd": "Added to queue: {title}",
   "lyrics.title": "Lyrics",
   "lyrics.notFound": "No lyrics found for this track.",
+  "lyrics.failed": "Couldn't load the lyrics.",
   "lyrics.noTrack": "Nothing is playing.",
   "lyrics.loading": "Looking for lyrics…",
   "lyrics.versionGap": "These lyrics may belong to another version of this recording; shift them if they drift.",
@@ -1588,6 +1599,11 @@ const en: Record<TrKey, string> = {
   "rec.contextual": "You like {seed} around this time on {day}",
   "rec.favorite": "A track you love around this time on {day}",
   "rec.fromPlaylist": "One of the artists in your {seed} playlist",
+  "rec.snooze": "Don't suggest for 30 days",
+  "rec.snoozed": "{title} won't be suggested for 30 days",
+  "rec.blockInList": "Don't suggest in this list",
+  "rec.blockedInList": "{title} won't be suggested in this list",
+  "rec.dismissFailed": "Couldn't save, try again",
   "rec.starter": "Starter pick: it adapts as you listen",
 
   "day.0": "Sunday",
