@@ -49,7 +49,7 @@ export default function LocalMusic() {
   async function saveAll() {
     setSaving(true);
     try {
-      const name = t("import.localListName", { date: date(Date.now(), lang) });
+      const name = t("m.local.listName", { date: date(Date.now(), lang) });
       const { added } = await savePlaylistFromTracks(name, visible);
       await usePlaylistStore.getState().refresh();
       useToastStore.getState().show(t("toast.addedToPlaylist", { name }) + ` · ${added}`, "success");

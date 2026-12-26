@@ -1,3 +1,6 @@
+import { useCallback } from "react";
+
+
 import { translate, type Lang, type TrKey } from "./i18n";
 import { useSettingsStore } from "../store/useSettingsStore";
 
@@ -214,6 +217,7 @@ const mtr = {
     "Müzik dosyası bulunamadı ya da izin verilmedi. İzin penceresi çıkmazsa Android Ayarlar → Uygulamalar → Resonance → İzinler'den \"Müzik ve ses\"i aç.",
   "m.local.rescan": "Yeniden tara",
   "m.local.toList": "Listeye aktar",
+  "m.local.listName": "Telefonumdan — {date}",
   "m.local.unknownArtist": "bilinmeyen sanatçı",
 
   // Arama / içe aktarma
@@ -510,6 +514,7 @@ const men: Record<MKey, string> = {
     "No music files found, or permission was denied. If no prompt appears, enable \"Music and audio\" in Android Settings → Apps → Resonance → Permissions.",
   "m.local.rescan": "Scan again",
   "m.local.toList": "Save as playlist",
+  "m.local.listName": "From this phone — {date}",
   "m.local.unknownArtist": "unknown artist",
 
   "m.search.lyricsPlaceholder": "A lyric line you remember…",
@@ -622,10 +627,14 @@ export function t(key: Key, params?: Params): string {
   return translateAny(useSettingsStore.getState().language, key, params);
 }
 
-/** Bileşenler için: dil değişince yeniden render olur. */
+/**
+ * Bileşenler için: dil değişince yeniden render olur.
+ * ⛔ Dönen işlev dil değişmedikçe AYNI olmalı: bir `useEffect` bağımlılığı olunca arama
+ * ekranı sonsuz çizim döngüsüne girmişti (ölçüldü: "Maximum update depth exceeded").
+ */
 export function useT() {
   const lang = useSettingsStore((s) => s.language);
-  return (key: Key, params?: Params) => translateAny(lang, key, params);
+  return useCallback((key: Key, params?: Params) => translateAny(lang, key, params), [lang]);
 }
 
 export function useLang(): Lang {
