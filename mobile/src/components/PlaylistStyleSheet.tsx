@@ -5,7 +5,10 @@ import { create } from "zustand";
 import { DISCOVERY_FILTERS } from "../lib/filters";
 import { hapticSuccess } from "../lib/haptics";
 import { useT } from "../lib/i18n.mobile";
-import { getProfile } from "../lib/playlistProfile";
+import { LIST_BLOCK_PREFIX, loadRecBlocks } from "../lib/recBlocks";
+import { setSetting } from "../lib/settings";
+import { getPlaylistPrefs, updatePlaylistPrefs } from "../lib/playlistPrefs";
+import { buildPlaylistTaste, getPlaylistStyle } from "../lib/playlistProfile";
 import { savePlaylistStyle } from "../lib/playlistStyleSync";
 import { usePlayerStore } from "../store/usePlayerStore";
 import { useToastStore } from "../store/useToastStore";
@@ -42,29 +45,39 @@ export function PlaylistStyleSheet() {
   const [filters, setFilters] = useState<string[]>([]);
   const [styles, setStyles] = useState<string[]>([]);
   const [isolate, setIsolate] = useState(true);
-  const [artists, setArtists] = useState<Record<string, number>>({});
+  const [learned, setLearned] = useState<[string, number][]>([]);
   const [everyN, setEveryN] = useState(0);
-  const [blockedCount, setBlockedCount] = useState(0);
+  const [blockedCores, setBlockedCores] = useState<string[]>([]);
   const [clearBlocked, setClearBlocked] = useState(false);
   const [draft, setDraft] = useState("");
 
   useEffect(() => {
     if (!playlist) return;
-    const p = getProfile(playlist.id);
-    setFilters(p.filters);
-    setStyles(p.styles);
-    setIsolate(p.isolate);
-    setArtists(p.artists);
-    setEveryN(p.everyN);
-    setBlockedCount(p.blockedCores.length);
+    const style = getPlaylistStyle(playlist.id);
+    const prefs = getPlaylistPrefs(playlist.id);
+    setFilters(style.filters);
+    setStyles(style.styles);
+    setIsolate(style.isolate);
+    setEveryN(prefs.everyN);
+    setBlockedCores([]);
     setClearBlocked(false);
     setDraft("");
+    setLearned([]);
+    let open = true;
+    void loadRecBlocks().then((b) => open && setBlockedCores([...(b.byList.get(playlist.id) ?? [])]));
+    void buildPlaylistTaste(playlist.id)
+      .then((taste) => open && setLearned([...taste.artists]))
+      .catch((e) => console.warn("[liste tarzı] öğrenilenler okunamadı:", e));
+    return () => {
+      open = false;
+    };
   }, [playlist]);
 
   const moods = useMemo(() => DISCOVERY_FILTERS.filter((f) => f.kind === "mood"), []);
   const genres = useMemo(() => DISCOVERY_FILTERS.filter((f) => f.kind === "genre"), []);
-  const liked = Object.entries(artists).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 5);
-  const skipped = Object.entries(artists).filter(([, v]) => v < 0).sort((a, b) => a[1] - b[1]).slice(0, 5);
+  // Yalnız listede durmak (0,25) "öğrenildi" sayılmaz.
+  const liked = learned.filter(([, v]) => v >= 1).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const skipped = learned.filter(([, v]) => v < 0).sort((a, b) => a[1] - b[1]).slice(0, 5);
 
   if (!playlist) return null;
 
@@ -79,9 +92,13 @@ export function PlaylistStyleSheet() {
   function save() {
     if (!playlist) return;
     const id = playlist.id;
-    void savePlaylistStyle(id, { filters, styles, isolate, artists, everyN, ...(clearBlocked ? { blockedCores: [] } : {}) }).catch(
-      (e) => console.warn("[liste tarzı] senkron sütununa yazılamadı:", e)
-    );
+    updatePlaylistPrefs(id, { everyN });
+    if (clearBlocked) {
+      void Promise.all(blockedCores.map((core) => setSetting(`${LIST_BLOCK_PREFIX}${id}.${core}`, "0"))).catch((e) =>
+        console.warn("[liste tarzı] önerilmeyecekler silinemedi:", e)
+      );
+    }
+    void savePlaylistStyle(id, { filters, styles, isolate }).catch((e) => console.warn("[liste tarzı] yazılamadı:", e));
     hapticSuccess();
     // Bu liste şu an önerili çalıyorsa sıradaki öneriler yeni tarzla hemen yenilensin.
     const live = usePlayerStore.getState().restylePlaylist(id);
@@ -116,7 +133,7 @@ export function PlaylistStyleSheet() {
           />
           {draft.trim() ? (
             <Pressable onPress={() => addStyle(draft)} hitSlop={8} className="h-8 w-8 items-center justify-center rounded-full" style={{ backgroundColor: c.accent }}>
-              <Icon name="plus" size={16} color="#ffffff" />
+              <Icon name="plus" size={16} color={c.onAccent} />
             </Pressable>
           ) : null}
         </View>
@@ -172,9 +189,9 @@ export function PlaylistStyleSheet() {
           onChange={setEveryN}
         />
 
-        {blockedCount && !clearBlocked ? (
+        {blockedCores.length && !clearBlocked ? (
           <View className="mt-4 flex-row items-center">
-            <Text className="text-muted flex-1 text-[12px]">{t("m.plStyle.blocked", { n: blockedCount })}</Text>
+            <Text className="text-muted flex-1 text-[12px]">{t("m.plStyle.blocked", { n: blockedCores.length })}</Text>
             <Pressable onPress={() => setClearBlocked(true)} hitSlop={8}>
               <Text className="text-muted text-[12px] underline">{t("m.plStyle.reset")}</Text>
             </Pressable>
@@ -183,12 +200,7 @@ export function PlaylistStyleSheet() {
 
         {liked.length || skipped.length ? (
           <View className="bg-surface-2 mt-5 rounded-2xl p-3.5">
-            <View className="flex-row items-center justify-between">
-              <Eyebrow>{t("m.plStyle.learned")}</Eyebrow>
-              <Pressable onPress={() => setArtists({})} hitSlop={8}>
-                <Text className="text-muted text-[12px] underline">{t("m.plStyle.reset")}</Text>
-              </Pressable>
-            </View>
+            <Eyebrow>{t("m.plStyle.learned")}</Eyebrow>
             {liked.length ? (
               <Text className="text-text mt-2 text-[12px] leading-[17px]">
                 {`▲ ${t("m.plStyle.liked")}: ${liked.map(([a]) => a).join(", ")}`}

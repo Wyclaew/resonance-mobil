@@ -6,7 +6,7 @@ import { median } from "../src/audio/gain.ts";
 import { shouldResume } from "../src/audio/earlyEnd.ts";
 import { resolveCached } from "../src/audio/urlCache.ts";
 import { karmaLabel } from "../src/lib/fmt.ts";
-import * as profile from "../src/lib/playlistProfile.ts";
+import * as prefs from "../src/lib/playlistPrefs.ts";
 import { isNewer } from "../src/lib/updater.ts";
 import { versionScore } from "../src/lib/versionMatch.ts";
 
@@ -42,13 +42,12 @@ test("ses adresi bitişinden 20 dk önce eskir, eşzamanlı istek paylaşılır"
   assert.equal(extractor.calls.length, 2);
 });
 
-test("liste profili: yalıtım varsayılanı, üst sınır, kalıcılık", () => {
-  assert.equal(profile.getProfile("L").isolate, true);
-  for (let i = 0; i < 9; i++) profile.noteListen("L", "KSLV", 0.9, false);
-  assert.equal(profile.artistScore(profile.getProfile("L"), "kslv "), 5);
-  profile.noteListen("L", "X", 0.4, true);
-  assert.equal(profile.artistScore(profile.getProfile("L"), "X"), 0);
-  assert.equal(JSON.parse(localStorage.getItem("resonance.plProfile.L")).artists.kslv, 5);
+test("liste tercihi yazılınca eski kaydın alanları korunur", () => {
+  localStorage.setItem("resonance.plProfile.L", JSON.stringify({ styles: ["phonk"], artists: { kslv: 5 }, everyN: 4 }));
+  prefs.updatePlaylistPrefs("L", { sort: "karma" });
+  const p = prefs.getPlaylistPrefs("L");
+  assert.deepEqual([p.everyN, p.sort], [4, "karma"]);
+  assert.deepEqual(prefs.readStoredProfile("L").artists, { kslv: 5 });
 });
 
 test("karma ham ondalık göstermez", () => {

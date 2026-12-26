@@ -2,7 +2,7 @@ import TrackPlayer, { Event, State } from "react-native-track-player";
 
 import { batteryRestricted, requestBatteryExemption } from "../lib/battery";
 import { t } from "../lib/i18n.mobile";
-import { suppressMoodSignal, usePlayerStore } from "../store/usePlayerStore";
+import { usePlayerStore } from "../store/usePlayerStore";
 import { useToastStore } from "../store/useToastStore";
 import { noteSystemPause, setWantPlaying, wantsPlayback } from "./intent";
 import * as engine from "./player";
@@ -128,15 +128,10 @@ async function recover(uid: string, why: string): Promise<void> {
   const { position } = await TrackPlayer.getProgress().catch(() => ({ position: 0 }));
   if (n === 1 && cur.source !== "local") {
     console.warn(`[audio] takıldı (${why}) — taze adresle ${Math.round(position)}. sn'den yeniden bağlanılıyor: ${cur.title}`);
-    try {
-      await engine.reloadCurrent(cur, Math.round(position * 1000));
-      return;
-    } catch (e) {
-      console.warn("[audio] yeniden bağlanılamadı:", e);
-    }
+    await store.reconnect(Math.round(position * 1000));
+    return;
   }
   console.warn(`[audio] takıldı (${why}) — sıradakine geçiliyor: ${cur.title}`);
-  suppressMoodSignal();
   await usePlayerStore.getState().next("error");
 }
 

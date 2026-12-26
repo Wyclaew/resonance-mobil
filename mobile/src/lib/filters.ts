@@ -1,6 +1,6 @@
 // ⚠️ MASAÜSTÜNDEN KOPYALANDI — mobil tarafta DÜZENLEME.
 // Kaynak: Resonance/src/lib/filters.ts  ·  Yeniden kopyala: python3 scripts/sync-core.py
-import { shuffleArray } from "./recommender";
+import { shuffleArray } from "./shuffle";
 import type { TrKey } from "./i18n";
 
 // ═══════════════════════════════════════════════════════════════════════════

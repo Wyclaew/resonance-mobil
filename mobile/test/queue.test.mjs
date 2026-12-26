@@ -159,3 +159,42 @@ test("çevrimdışı bekleyen parça bağlantı gelince sürer", async (ctx) => 
   await new Promise((r) => setImmediate(r));
   assert.equal(eng.started.at(-1), "t1");
 });
+
+test("yüklenmeden geçilen şarkıya önceki şarkının süresi yazılmaz", async () => {
+  const list = tracks(5);
+  await S.getState().playNow(list[0], list);
+  tp.position = 90;
+  plays.length = 0;
+  // Kullanıcı 2'ye dokundu ama ses hâlâ 0'da; hemen ardından 4'e dokunuyor.
+  S.setState((s) => ({ index: 2, current: s.queue[2] }));
+  await S.getState().jumpTo(4);
+  assert.equal(plays.length, 0);
+});
+
+test("yeni Keşfet partisi çalan şarkının dinlemesini yazar", async () => {
+  const list = tracks(3);
+  await S.getState().playNow(list[0], list);
+  tp.position = 70;
+  plays.length = 0;
+  globalThis.__recs = tracks(8).slice(5).map((t) => ({ ...t, seedArtist: "K", reason: "r" }));
+  await S.getState().startDiscovery({ force: true });
+  delete globalThis.__recs;
+  assert.equal(plays[0]?.ms, 70_000);
+  assert.equal(S.getState().radioPlaylistId, DISCOVERY_ID);
+});
+
+test("bağlantı kopunca şarkı bırakılmaz, aynı saniyeden beklenir", async (ctx) => {
+  ctx.mock.timers.enable({ apis: ["setTimeout"] });
+  const list = tracks(3);
+  await S.getState().playNow(list[0], list);
+  Object.assign(eng, { fail: () => true, errorText: "UnknownHostException: resolve host" });
+  await S.getState().reconnect(120_000);
+  assert.equal(S.getState().current.id, "t0");
+  assert.equal(S.getState().pendingStartMs, 120_000);
+  eng.fail = null;
+  ctx.mock.timers.tick(20_000);
+  ctx.mock.timers.tick(10);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(eng.started.at(-1), "t0");
+  assert.equal(eng.startMs, 120_000);
+});

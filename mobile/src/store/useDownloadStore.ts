@@ -15,7 +15,7 @@ import {
 } from "../lib/downloads";
 import { t } from "../lib/i18n.mobile";
 import { premeasure } from "../lib/loudness";
-import { getMobileSettings } from "../lib/mobileSettings";
+import { getMobileSettings, useMobileSettings } from "../lib/mobileSettings";
 import { shortReason, unavailableKind } from "../lib/relink";
 import type { Track } from "../types";
 import { useSettingsStore } from "./useSettingsStore";
@@ -118,16 +118,20 @@ export const useDownloadStore = create<DownloadState>((set, get) => {
     update(item.track.id, { status: "waiting", error: reason });
     if (listening) return;
     listening = true;
-    // Ağ geri gelince bekleyenleri kuyruğa geri al (abonelik tek, işler bitince kapanır).
-    const sub = Network.addNetworkStateListener(() => {
+    // Ağ geri gelince ya da "yalnız Wi-Fi" kapatılınca bekleyenleri kuyruğa geri al.
+    const resume = () =>
       void networkReady().then((ok) => {
         if (!ok || !parked.length) return;
         pending.push(...parked.splice(0));
         for (const p of pending) update(p.track.id, { status: "queued", error: undefined });
-        sub.remove();
+        net.remove();
+        offSettings();
         listening = false;
         void drain();
       });
+    const net = Network.addNetworkStateListener(resume);
+    const offSettings = useMobileSettings.subscribe((s, prev) => {
+      if (s.wifiOnly !== prev.wifiOnly) resume();
     });
   }
 
@@ -365,3 +369,41 @@ export const useDownloadStore = create<DownloadState>((set, get) => {
     },
   };
 });
+
+// ── Bekleyen indirmeler uygulama kapansa da kaybolmaz ───────────────────────
+// ⛔ BUG'DI: sıra yalnız bellekteydi; "Tümünü indir" sürerken Android süreci
+// öldürünce kalan şarkılar sessizce unutuluyordu.
+const QUEUE_KEY = "resonance.downloadQueue";
+const SAVE_DELAY_MS = 500;
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+function unfinished(jobs: Record<string, DownloadJob>): Track[] {
+  return Object.values(jobs)
+    .filter((j) => !j.speculative && (j.status === "queued" || j.status === "running" || j.status === "waiting"))
+    .map((j) => j.track);
+}
+
+/** Açılışta: önceki oturumdan kalan indirmeleri sıraya al, sonraki değişiklikleri sakla. */
+export async function restoreDownloadQueue(): Promise<void> {
+  const store = (globalThis as { localStorage?: Storage }).localStorage;
+  let saved: Track[] = [];
+  try {
+    const parsed = JSON.parse(store?.getItem(QUEUE_KEY) ?? "[]") as unknown;
+    if (Array.isArray(parsed)) saved = parsed as Track[];
+  } catch {
+    /* bozuk kayıt: boş say */
+  }
+  let last = saved.map((tr) => tr.id).join();
+  useDownloadStore.subscribe((s, prev) => {
+    if (s.jobs === prev.jobs || saveTimer) return;
+    saveTimer = setTimeout(() => {
+      saveTimer = null;
+      const left = unfinished(useDownloadStore.getState().jobs);
+      const key = left.map((tr) => tr.id).join();
+      if (key === last) return; // yalnız ilerleme değişti
+      last = key;
+      store?.setItem(QUEUE_KEY, JSON.stringify(left));
+    }, SAVE_DELAY_MS);
+  });
+  if (saved.length) await useDownloadStore.getState().enqueueMany(saved);
+}

@@ -12,10 +12,9 @@ import { usePlayerStore } from "../store/usePlayerStore";
 import { usePlaylistStore } from "../store/usePlaylistStore";
 import { useToastStore } from "../store/useToastStore";
 import { useVersionPicker } from "../store/useVersionPicker";
-import { blockInPlaylist, unblockInPlaylist } from "../lib/playlistProfile";
-import { isRealPlaylist } from "../lib/playlistRadio";
+import { isRealPlaylist } from "../lib/playlistProfile";
 import { songCore } from "../lib/recommender";
-import { snoozedUntil, snoozeSong, unsnoozeSong } from "../lib/snooze";
+import { blockInPlaylist, loadRecBlocks, snoozeSong } from "../lib/recBlocks";
 import type { QueueItem, Track } from "../types";
 import { useAddToPlaylist } from "./AddToPlaylistSheet";
 import { HourBars } from "./Charts";
@@ -236,16 +235,16 @@ function SongActions({
           icon="eyeOff"
           label={t("m.snooze.action")}
           sub={t("m.snooze.sub")}
-          onPress={run(() => {
-            const previous = snoozedUntil(track.title, track.artist);
-            snoozeSong(track.title, track.artist);
+          onPress={run(async () => {
+            const previous = (await loadRecBlocks()).snoozed.get(songCore(track.title, track.artist)) ?? 0;
+            await snoozeSong(track);
             const st = usePlayerStore.getState();
             if (ctx.queueUid) st.removeFromQueue(ctx.queueUid);
             else if (st.current?.id === track.id) void st.next("next");
             ctx.onSnoozed?.();
             useToastStore.getState().show(t("m.snooze.done"), "info", {
               label: t("player.undo"),
-              fn: () => unsnoozeSong(track.title, track.artist, previous),
+              fn: () => void snoozeSong(track, previous),
             });
           })}
         />
@@ -255,16 +254,15 @@ function SongActions({
           icon="ban"
           label={t("m.plBlock.action")}
           sub={t("m.plBlock.sub")}
-          onPress={run(() => {
-            const core = songCore(track.title, track.artist);
-            blockInPlaylist(blockList, core);
+          onPress={run(async () => {
+            await blockInPlaylist(blockList, track);
             const st = usePlayerStore.getState();
             if (ctx.queueUid) st.removeFromQueue(ctx.queueUid);
             else if (st.current?.id === track.id) void st.next("next");
             ctx.onSnoozed?.();
             useToastStore.getState().show(t("m.plBlock.done"), "info", {
               label: t("player.undo"),
-              fn: () => unblockInPlaylist(blockList, core),
+              fn: () => void blockInPlaylist(blockList, track, false),
             });
           })}
         />

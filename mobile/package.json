@@ -66,7 +66,7 @@
     "typecheck": "tsc --noEmit",
     "postinstall": "patch-package && (git config core.hooksPath .githooks || true)",
     "lint": "eslint .",
-    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./test/register.mjs --test --test-force-exit test/db.test.mjs test/listLayout.test.mjs test/lyrics.test.mjs test/pure.test.mjs test/remoteLogic.test.mjs && FAKES=engine node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./test/register.mjs --test --test-force-exit test/engine.test.mjs && FAKES=store node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./test/register.mjs --test --test-force-exit test/queue.test.mjs && FAKES=styles node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./test/register.mjs --test --test-force-exit test/styles.test.mjs",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./test/register.mjs --test --test-force-exit test/db.test.mjs test/listLayout.test.mjs test/lyrics.test.mjs test/pure.test.mjs test/remoteLogic.test.mjs test/learning.test.mjs && FAKES=engine node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./test/register.mjs --test --test-force-exit test/engine.test.mjs && FAKES=store node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./test/register.mjs --test --test-force-exit test/queue.test.mjs && FAKES=styles node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./test/register.mjs --test --test-force-exit test/styles.test.mjs",
     "check": "tsc --noEmit && eslint . && python3 ../scripts/check.py && npm test"
   },
   "private": true,

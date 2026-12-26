@@ -97,8 +97,10 @@ async function fetchLatest(): Promise<UpdateInfo | null> {
  * Yeni sürüm var mı? ⭐ Kullanıcı isteği (2026-10): eski sürümdeyken HER AÇILIŞTA
  * sorulsun ("gören kesin güncellesin") — eski "bu sürümü atla" seçeneği kaldırıldı.
  */
-export async function checkForUpdate(_opts: { manual?: boolean } = {}): Promise<UpdateInfo | null> {
+export async function checkForUpdate(opts: { manual?: boolean } = {}): Promise<UpdateInfo | null> {
   const info = await fetchLatest();
+  // Elle denetimde "bakılamadı" ile "güncelsin" karışmasın.
+  if (!info && opts.manual) throw new Error("güncelleme bilgisi alınamadı");
   if (!info || !isNewer(info.version, currentVersion())) return null;
   return info;
 }

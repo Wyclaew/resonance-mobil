@@ -1,7 +1,7 @@
 import TrackPlayer, { Event, State } from "react-native-track-player";
 
 import { t } from "../lib/i18n.mobile";
-import { onAdvancedTo, recordEndedPlay, suppressMoodSignal, usePlayerStore } from "../store/usePlayerStore";
+import { onAdvancedTo, recordEndedPlay, usePlayerStore } from "../store/usePlayerStore";
 import { useToastStore } from "../store/useToastStore";
 import { shouldResume } from "./earlyEnd";
 import { setWantPlaying, wantsPlayback } from "./intent";
@@ -96,7 +96,7 @@ export function installAutoAdvance(): void {
       const expected = duration > 0 ? duration : current.durationMs / 1000;
 
       if (earlyEnd(current.uid, position, expected)) {
-        await engine.reloadCurrent(current, Math.floor(position) * 1000);
+        await store.reconnect(Math.floor(position) * 1000);
         return;
       }
 
@@ -146,18 +146,12 @@ export function installAutoAdvance(): void {
       const key = `err:${current.uid}`;
       if (current.source !== "local" && Date.now() - (lastReload.get(key) ?? 0) > 60_000) {
         lastReload.set(key, Date.now());
-        try {
-          if (await engine.reloadCurrent(current, Math.round(position * 1000))) return;
-        } catch (re) {
-          // ⛔ BUG'DI: yeniden yükleme de hata verince (ağ hâlâ yok) aşağıdaki
-          // `catch`a düşüp çalma KALICI duruyordu. Artık sıradakine geçilir;
-          // `startAt` ağ sorununda hazır (indirilmiş/önbellekteki) parçaya geçer
-          // ya da bağlantıyı bekler.
-          console.warn("[audio] taze adresle yeniden bağlanılamadı:", re);
-        }
+        // ⛔ BUG'DI: ağ koptuğu için yeniden bağlanamayınca şarkı bırakılıp sıradakine
+        // geçiliyordu. `reconnect` ağ yoksa hazır parçaya geçer ya da AYNI yerde bekler.
+        await store.reconnect(Math.round(position * 1000));
+        return;
       }
       useToastStore.getState().show(t("player.trackFailed"), "error");
-      suppressMoodSignal();
       await store.next("error");
     } catch (err) {
       console.error("[audio] hata kurtarma başarısız:", err);

@@ -1,6 +1,7 @@
 import TrackPlayer, { Event, State } from "react-native-track-player";
 import { AppState } from "react-native";
 
+import * as engine from "./player";
 import { isDbReplacing } from "../lib/db";
 import { publishDeviceQueue } from "../lib/deviceQueue";
 import { publishNowPlaying } from "../lib/nowPlaying";
@@ -35,6 +36,14 @@ const SAVE_EVERY_MS = 10_000;
 /** Normal kuyrukta saklanan pencere: çalanın 10 öncesi, 90 sonrası. */
 const WINDOW_BEFORE = 10;
 const WINDOW_AFTER = 90;
+/** Kuyruk değişmediyse buluttaki konum bu sıklıkta tazelenir (konumu `now_playing` da taşır). */
+const QUEUE_EVERY_MS = 2 * 60_000;
+let lastQueue: { queue: QueueItem[]; index: number; at: number } | null = null;
+
+/** Çalanın konumu; ses hâlâ önceki parçadaysa onun konumu yeni şarkıya yazılmasın. */
+function positionOfCurrent(st: { current: QueueItem | null; pendingStartMs: number }, engineMs: number): number {
+  return engine.loadedItemUid() === st.current?.uid ? engineMs : st.pendingStartMs;
+}
 
 export function installPresence(): void {
   if (installed) return;
@@ -42,7 +51,8 @@ export function installPresence(): void {
 
   TrackPlayer.addEventListener(Event.PlaybackProgressUpdated, ({ position }) => {
     lastPosition = Math.round(position * 1000);
-    void publish(lastPosition, false);
+    const st = usePlayerStore.getState();
+    if (engine.loadedItemUid() === st.current?.uid) void publish(lastPosition, false);
   });
 
   // Parça değişti / duraklatıldı → hemen yaz.
@@ -71,7 +81,7 @@ async function persistNow(): Promise<void> {
   const pos = await TrackPlayer.getProgress()
     .then((p) => Math.round(p.position * 1000))
     .catch(() => lastPosition);
-  await publish(pos > 0 ? pos : st.pendingStartMs || lastPosition, true);
+  await publish(positionOfCurrent(st, pos), true);
 }
 
 function resumeBody(): string | null {
@@ -135,10 +145,15 @@ async function publish(positionMs: number, force: boolean): Promise<void> {
     const playing = (await TrackPlayer.getPlaybackState()).state === State.Playing;
     const discovery = st.radioActive && st.radioPlaylistId === DISCOVERY_ID;
     await publishNowPlaying(st.current, positionMs, playing, force);
+    // ⛔ BUG'DI: 240 şarkılık kuyruk hesapla ~107 KB; dakikada üç kez buluta gidiyordu.
+    const changed = lastQueue?.queue !== st.queue || lastQueue.index !== st.index;
+    if (!force && !changed && now - (lastQueue?.at ?? 0) < QUEUE_EVERY_MS) return;
+    lastQueue = { queue: st.queue, index: st.index, at: now };
+    const from = Math.max(0, st.index - WINDOW_BEFORE);
     await publishDeviceQueue(
       discovery ? "discovery" : "normal",
-      st.queue,
-      st.index,
+      st.queue.slice(from, st.index + WINDOW_AFTER),
+      st.index - from,
       positionMs,
       // Keşfet sanal listesi uzak cihazda "liste" gibi görünmemeli.
       discovery ? null : (st.radioPlaylistId ?? st.current.playlistId ?? null),

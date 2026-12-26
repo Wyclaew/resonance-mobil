@@ -141,6 +141,8 @@ const COMMANDS: Record<string, (args: Args) => Promise<unknown>> = {
   music_genre_pool: musicGenrePool,
   get_lyrics: getLyrics,
   measure_loudness: measureLoudness,
+  // Telefon sesi ölçmez; tarz denetimi masaüstünden senkronlanan ölçümlerle çalışır.
+  measure_features: async () => null,
 };
 
 export async function invoke<T>(cmd: string, args: Args = {}): Promise<T> {

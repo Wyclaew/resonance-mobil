@@ -240,6 +240,8 @@ async function downloadStream(
     handle.close();
   }
   if (written === 0) throw new Error("boş dosya indi");
+  // Yarım dosya "indirildi" sayılmasın; kaldığı bayttan yeniden denenir.
+  if (total > 0 && written < total) throw new Error(`eksik indi (${written}/${total})`);
 
   await recordCache(trackId, file.uri, written, stream.format, opts.permanent?.() ?? false);
   return { path: file.uri, bytes: written, format: stream.format };
@@ -307,6 +309,20 @@ export async function downloadedIds(): Promise<string[]> {
   return rows.map((r) => r.track_id);
 }
 
+export type CachedTrack = Track & { bytes: number; downloaded: number };
+
+/** Dosyası bu cihazda olan parçalar (indirilen + geçici), son çalınan önce. */
+export async function cachedTracks(): Promise<CachedTrack[]> {
+  const db = await getDb();
+  const rows = await db.select<(CachedTrack & { thumbnail: string | null; album: string | null })[]>(
+    `SELECT t.id, t.source, t.source_id AS sourceId, t.title, t.artist, t.album,
+            t.duration_ms AS durationMs, t.thumbnail, c.bytes, c.downloaded
+       FROM cache c JOIN tracks t ON t.id = c.track_id
+      ORDER BY c.last_played DESC`
+  );
+  return rows.map((r) => ({ ...r, thumbnail: r.thumbnail ?? undefined, album: r.album ?? undefined }));
+}
+
 /** İndirileni kaldır: dosya + kayıt. */
 export async function removeDownload(trackId: string): Promise<void> {
   const db = await getDb();
@@ -320,6 +336,24 @@ export async function removeDownload(trackId: string): Promise<void> {
     }
   }
   await db.execute(`DELETE FROM cache WHERE track_id = $1`, [trackId]);
+}
+
+/** Kaydı olmayan ses dosyaları (iptal edilen, yarıda kalıp unutulan indirmeler) bu yaştan sonra silinir. */
+const ORPHAN_AGE_MS = 3 * 24 * 3600 * 1000;
+
+export async function sweepOrphanFiles(): Promise<number> {
+  const db = await getDb();
+  const known = new Set(
+    (await db.select<{ file_path: string }[]>(`SELECT file_path FROM cache`)).map((r) => r.file_path.split("/").pop())
+  );
+  let removed = 0;
+  for (const f of audioDir().list()) {
+    if (!(f instanceof File) || known.has(f.name)) continue;
+    if (Date.now() - (f.modificationTime ?? Date.now()) < ORPHAN_AGE_MS) continue;
+    f.delete();
+    removed++;
+  }
+  return removed;
 }
 
 export interface CacheUsage {

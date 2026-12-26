@@ -5,6 +5,7 @@ durabilir; commit'ten okununca mobil yalnız doğrulanmış sürümü alır.
 """
 import atexit, io, pathlib, shutil, subprocess, tarfile, tempfile
 
+PATHS = ["src", "src-tauri/src/lib.rs", "docs/LEARNING.md", "tests/fixtures/learning"]
 DEFAULT = pathlib.Path.home() / "Desktop/ben/Resonance"
 
 
@@ -34,7 +35,9 @@ def resolve(argv: list[str]) -> tuple[pathlib.Path, "str | None", list[str]]:
         return repo, commit, rest
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="resonance-core-"))
     atexit.register(shutil.rmtree, tmp, ignore_errors=True)
-    data = _git(repo, "archive", commit, "src", "src-tauri/src/lib.rs")
+    # Eski bir commit'te öğrenme dosyaları olmayabilir; `git archive` olmayan yolda durur.
+    present = _git(repo, "ls-tree", "--name-only", commit, *PATHS).decode().split()
+    data = _git(repo, "archive", commit, *present)
     with tarfile.open(fileobj=io.BytesIO(data)) as tar:
         tar.extractall(tmp, filter="data") if hasattr(tarfile, "data_filter") else tar.extractall(tmp)
     return tmp, commit, rest

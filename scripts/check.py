@@ -40,6 +40,10 @@ def check_core():
             errors.append(f"kopya dosya yok: {rel}")
         elif hashlib.sha256(path.read_bytes()).hexdigest() != digest:
             errors.append(f"kopya dosya elle değişmiş: {rel} (masaüstünde düzelt, sonra sync-core.py)")
+    for rel, digest in manifest.get("verbatim", {}).items():
+        path = ROOT / rel
+        if not path.exists() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+            errors.append(f"ortak öğrenme dosyası eksik ya da değişmiş: {rel}")
     if not (DESKTOP / "src").exists():
         return
     # Masaüstü önde olabilir; mobil commit'i bu yüzden DURMAZ.

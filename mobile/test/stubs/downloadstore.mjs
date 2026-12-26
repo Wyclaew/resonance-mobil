@@ -1,1 +1,1 @@
-export const useDownloadStore = { getState: () => ({ downloaded: new Set(), enqueue: async () => {} }) };
+export const useDownloadStore = { subscribe: () => () => {}, getState: () => ({ downloaded: new Set(), enqueue: async () => {} }) };

@@ -4,23 +4,24 @@ import { prewarmUrls } from "../audio/urlCache";
 import { autoBackup } from "./dbBackup";
 import { getDb } from "./db";
 import { ensureDiscoverWeek } from "./discoverWeek";
-import { pruneCache } from "./downloads";
+import { pruneCache, sweepOrphanFiles } from "./downloads";
 import { auditRelinks } from "./relink";
+import { migrateRecBlocks } from "./recBlocksMigrate";
 import { checkForUpdate } from "./updater";
 import { onTracksRepaired, repairPlaceholderTracks } from "./repairTracks";
 import { t } from "./i18n.mobile";
 import { getSupabase, wasSignOutIntentional } from "./sync/client";
 import { onPlaceholders, onRemoteApplied } from "./sync/engine";
 import { useCovers } from "../store/useCovers";
-import { useDownloadStore } from "../store/useDownloadStore";
-import { prewarmDiscovery, usePlayerStore } from "../store/usePlayerStore";
+import { restoreDownloadQueue, useDownloadStore } from "../store/useDownloadStore";
+import { DISCOVERY_ID, prewarmDiscovery, usePlayerStore } from "../store/usePlayerStore";
 import { usePlaylistStore } from "../store/usePlaylistStore";
 import { useSettingsStore } from "../store/useSettingsStore";
 import { useToastStore } from "../store/useToastStore";
 import { useUpdate } from "../store/useUpdate";
 import type { PlaylistTrack, Track } from "../types";
 import * as pl from "./playlists";
-import { offlineListIds } from "./playlistProfile";
+import { offlineListIds } from "./playlistPrefs";
 import { installStyleMigration, loadPlaylistStyles } from "./playlistStyleSync";
 
 /**
@@ -38,12 +39,19 @@ export function runStartupTasks(): void {
   startupDone = true;
   // Kütüphane durumu: listeler + indirilenler (satırlardaki ✓).
   void usePlaylistStore.getState().refresh();
-  void useDownloadStore.getState().refresh();
-  void useCovers.getState().refresh();
+  void useDownloadStore
+    .getState()
+    .refresh()
+    .then(restoreDownloadQueue)
+    .catch((e) => console.warn("[açılış] indirme sırası geri yüklenemedi:", e));
   const loadStyles = () =>
     void loadPlaylistStyles().catch((e) => console.warn("[liste tarzı] yüklenemedi:", e));
   loadStyles();
   installStyleMigration();
+  void getDb()
+    .then((db) => db.select<{ id: string }[]>("SELECT id FROM playlists WHERE deleted = 0"))
+    .then((rows) => migrateRecBlocks(rows.map((r) => r.id)))
+    .catch((e) => console.warn("[önerme] eski işaretler taşınamadı:", e));
   // Başka cihazdan liste geldiyse kütüphane tazelensin; senkron yeni yer tutucu
   // açmış olabilir → kısa bir gecikmeyle onarım turu (Wi-Fi'da, turda sınırlı).
   let repairTimer: ReturnType<typeof setTimeout> | null = null;
@@ -79,10 +87,14 @@ export function runStartupTasks(): void {
   // varsayılan sınır uygulanır, kullanıcının küçük sınırı hiç işlemez.
   const limit = useSettingsStore.getState().cacheLimitGb * 1024 ** 3;
   void pruneCache(limit).catch(() => {});
+  setTimeout(() => {
+    void sweepOrphanFiles()
+      .then((n) => n && console.log(`[açılış] kaydı olmayan ${n} ses dosyası silindi`))
+      .catch((e) => console.warn("[açılış] ses klasörü taranamadı:", e));
+  }, 30_000);
 
   // Açılışın yoğun okuma anından sonra (senkron ilk turu, ana sayfa sorguları).
   setTimeout(() => void autoBackup(), 20_000);
-
 
   // ⚠️ SENKRON OTURUMU SESSİZCE DÜŞEBİLİYOR (jeton süresi dolar). Masaüstünde
   // kullanıcı senkronun çalıştığını sanıyordu; artık haber veriyoruz.
@@ -116,7 +128,9 @@ async function wifiTasks(): Promise<void> {
     const net = await Network.getNetworkStateAsync();
     if (net.type !== Network.NetworkStateType.WIFI) return;
     // Keşfet'e basınca anında başlasın (kayıt yazılmaz, kullanılınca yazılır).
-    if (!usePlayerStore.getState().current) void prewarmDiscovery();
+    // Geri gelen kuyruk Keşfet değilse de ısıt: eskiden yalnız boş açılışta ısınıyordu.
+    const { radioActive, radioPlaylistId } = usePlayerStore.getState();
+    if (!radioActive || radioPlaylistId !== DISCOVERY_ID) void prewarmDiscovery();
     // Haftalık Keşif: masaüstü de üretir, ama telefon tek cihazsa hafta listesi
     // hiç oluşmazdı. Ayar SENKRONLU → aynı hafta listesi her cihazda aynı kalır.
     void ensureDiscoverWeek().catch((e) => console.warn("[haftalık keşif] üretilemedi:", e));

@@ -43,7 +43,6 @@ const mtr = {
   "m.player.artistPrefs": "{artist} için öneri tercihi",
   "m.sleep.afterTrackShort": "Şarkı sonu",
   "m.sleep.off": "Zamanlayıcıyı kapat",
-  "m.karma.notVotable": "Oy yalnız liste ya da Keşfet'ten çalarken verilir (arama sonucunu önce bir listeye ekle)",
   "m.karma.minutes": "{n} dk",
   "m.ambient.tapToExit": "Çıkmak için dokun",
 
@@ -121,7 +120,6 @@ const mtr = {
   "m.discover.savedMeta": "{n} şarkı sırada · {ago}",
   "m.discover.resume": "Keşfe devam et",
   "m.discover.newBatch": "Yeni keşif",
-  "m.discover.savedHint": "Başka bir şey çalınca keşfin burada bekler; dönünce kaldığın şarkıdan sürer.",
 
   // Sanatçı
   "m.artist.moreDone": "{artist} daha çok önerilecek",
@@ -142,6 +140,10 @@ const mtr = {
   "m.player.playFailed": "Şarkı çalınamadı",
   "m.player.offline": "Bağlantı yok — gelince bu şarkıdan devam edecek",
   "m.player.offlineJump": "Bağlantı yok — sıradaki indirilmiş şarkıya geçildi",
+  "m.player.noConnection": "Bağlantı yok",
+  "m.search.failed": "Arama başarısız oldu, yeniden dene",
+  "m.discover.offline": "Bağlantı yok — indirilenler karışık çalıyor",
+  "m.playlist.toTop": "Başa taşı",
   "m.player.weakNetwork": "Bağlantı zayıf — birkaç saniye sonra sıradaki şarkı denenecek",
   "m.track.pending": "Bilgisi alınıyor…",
   "m.dl.wifiOnly": "İndirme yalnız Wi-Fi'da (Ayarlar → Oynatma)",
@@ -162,6 +164,7 @@ const mtr = {
   "m.update.check": "Güncellemeleri denetle",
   "m.update.checking": "Bakılıyor…",
   "m.update.upToDate": "En güncel sürümdesin ({version})",
+  "m.update.checkFailed": "Güncelleme denetlenemedi",
   "m.plStyle.title": "Liste tarzı",
   "m.plStyle.none": "Tarz yok — öneriler listedeki şarkılara benzer",
   "m.plStyle.isolatedNote": "genel zevkini etkilemiyor",
@@ -288,8 +291,6 @@ const mtr = {
   // Masaüstü arayüzünden kalkan, telefonda kullanılan açıklamalar
   "m.settings.blockedDesc": "Keşfette \"önerme\" dediklerin. Kaldırmak için tıkla.",
   "m.device.pickHint": "Hangi cihazdaki sırayı buraya getirelim?",
-  "m.import.localDesc": "Bilgisayarındaki şarkıları ekle — dosyalar kopyalanmaz, yerinde çalınır. Resonance bunları da öğrenir ve önerilerine katar.",
-  "m.smart.headerDesc": "Kendini güncelleyen listeler — dinledikçe değişir.",
   "m.settings.problemsDesc": "Bildirimler kaybolur; tekrar eden hatalar burada birikir (aynı hata tek satırda sayılır).",
   "m.taste.subtitle": "Resonance seni nasıl tanıyor — ve nerede yanılıyor.",
   "m.taste.nowSummary": "{context} — bu dilimde {plays} dinleme kaydın var.",
@@ -342,7 +343,6 @@ const men: Record<MKey, string> = {
   "m.player.artistPrefs": "Recommendations for {artist}",
   "m.sleep.afterTrackShort": "End of track",
   "m.sleep.off": "Turn off timer",
-  "m.karma.notVotable": "Votes count when playing from a playlist or Discover (add a search result to a playlist first)",
   "m.karma.minutes": "{n} min",
   "m.ambient.tapToExit": "Tap to exit",
 
@@ -418,7 +418,6 @@ const men: Record<MKey, string> = {
   "m.discover.savedMeta": "{n} songs queued · {ago}",
   "m.discover.resume": "Resume discovery",
   "m.discover.newBatch": "New discovery",
-  "m.discover.savedHint": "When you play something else, your discovery waits here and picks up from the same song.",
 
   "m.artist.moreDone": "{artist} will be recommended more",
   "m.artist.lessDone": "{artist} will be recommended less",
@@ -437,6 +436,10 @@ const men: Record<MKey, string> = {
   "m.player.playFailed": "Couldn't play the track",
   "m.player.offline": "No connection — this song resumes when you're back online",
   "m.player.offlineJump": "No connection — skipped to the next downloaded song",
+  "m.player.noConnection": "No connection",
+  "m.search.failed": "Search failed, try again",
+  "m.discover.offline": "No connection — shuffling your downloads",
+  "m.playlist.toTop": "Move to top",
   "m.player.weakNetwork": "Weak connection — trying the next song in a few seconds",
   "m.track.pending": "Fetching info…",
   "m.dl.wifiOnly": "Downloads are Wi-Fi only (Settings → Playback)",
@@ -457,6 +460,7 @@ const men: Record<MKey, string> = {
   "m.update.check": "Check for updates",
   "m.update.checking": "Checking…",
   "m.update.upToDate": "You're on the latest version ({version})",
+  "m.update.checkFailed": "Couldn't check for updates",
   "m.plStyle.title": "Playlist style",
   "m.plStyle.none": "No style — suggestions sound like this playlist",
   "m.plStyle.isolatedNote": "doesn't affect your overall taste",
@@ -578,8 +582,6 @@ const men: Record<MKey, string> = {
   // Masaüstü arayüzünden kalkan, telefonda kullanılan açıklamalar
   "m.settings.blockedDesc": "Artists you told Discover not to recommend. Click to unblock.",
   "m.device.pickHint": "Which device's queue should we load here?",
-  "m.import.localDesc": "Add tracks from this computer — files are not copied, they play in place. Resonance learns from them too.",
-  "m.smart.headerDesc": "Self-updating lists — they change as you listen.",
   "m.settings.problemsDesc": "Notifications disappear; recurring errors collect here (repeats are counted on one line).",
   "m.taste.subtitle": "How Resonance sees you — and where it gets you wrong.",
   "m.taste.nowSummary": "{context} — {plays} plays recorded in this slot.",

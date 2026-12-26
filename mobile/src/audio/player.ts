@@ -23,7 +23,7 @@ const NOTIFICATION_DISLIKE = 13 as Capability;
 const NOTIFICATION_DOWNLOAD = 14 as Capability;
 import { startGain } from "./gain";
 import { pauseCount, setWantPlaying } from "./intent";
-import { invalidateUrl, resolveCached } from "./urlCache";
+import { resolveCached } from "./urlCache";
 
 /**
  * SES MOTORU — masaüstündeki Rust `audio.rs` + `scheduleLoad`'ın karşılığı.
@@ -45,7 +45,7 @@ let loadToken = 0;
 /** Track-player'da şu an yüklü kuyruk öğesi. null = hiçbir şey yüklenmedi. */
 let loadedUid: string | null = null;
 /** Track-player kuyruğuna eklenmiş sıradaki öğe. */
-let prepared: { uid: string; index: number } | null = null;
+let prepared: { uid: string; index: number; local?: boolean } | null = null;
 
 export const loadedItemUid = () => loadedUid;
 export const preparedNext = () => prepared;
@@ -312,18 +312,18 @@ export async function prepareUpcoming(next: { item: QueueItem; index: number } |
       return;
     }
     if (prepared?.uid === next.item.uid) {
-      prepared = { uid: next.item.uid, index: next.index };
+      prepared = { ...prepared, index: next.index };
       return;
     }
     const gainReady = startGain(next.item);
-    const { url } = await withTimeout(sourceFor(next.item), 20_000, "sıradaki adres");
+    const { url, local } = await withTimeout(sourceFor(next.item), 20_000, "sıradaki adres");
     if (stale()) return;
     const gain = await gainReady();
     await withQueue(async () => {
       if (stale()) return;
       const before = prepared;
       // Geçiş olayı `add`'in hemen ardından gelebilir → sahiplik önce yazılır.
-      prepared = { uid: next.item.uid, index: next.index };
+      prepared = { uid: next.item.uid, index: next.index, local };
       try {
         // Önce EKLE, sonra eskiyi çıkar: arada çalan biterse kuyruk boş kalıp yavaş
         // yola (kuyruk sonu → yeniden yükleme, 2-3 sn sessizlik) düşmesin.
@@ -345,6 +345,21 @@ export async function prepareUpcoming(next: { item: QueueItem; index: number } |
     // Sessiz: sıra gelince normal yoldan yeniden denenir.
     console.warn("[audio] sıradaki hazırlanamadı:", e instanceof Error ? e.message : e);
   }
+}
+
+/** Şarkının sonuna bu kadar kala sıradakine dokunma: boşluksuz geçiş bozulmasın. */
+const SWAP_MARGIN_S = 20;
+
+/**
+ * Akıştan hazırlanan sıradaki bu arada diske indi mi? Öyleyse at; çağıran dosyadan yeniden
+ * hazırlar. Aynı şarkı iki kez inmez ve geçiş ağ kopsa da çalışır.
+ */
+export async function dropStreamedNext(uid: string): Promise<boolean> {
+  if (!prepared || prepared.uid !== uid || prepared.local) return false;
+  const { position, duration } = await TrackPlayer.getProgress();
+  if (!(duration > 0) || duration - position < SWAP_MARGIN_S || prepared?.uid !== uid) return false;
+  await dropPrepared();
+  return true;
 }
 
 /** Kullanıcı "sonraki"ye bastı ve sıradaki zaten hazır → anında geç. */
@@ -398,12 +413,6 @@ export async function refreshGain(item: QueueItem): Promise<void> {
   const gain = await startGain(item)();
   if (loadedUid === item.uid) Extractor.setCurrentGain(item.uid, gain);
   await dropPrepared();
-}
-
-/** Adres reddedildi (403/süresi doldu): önbelleği boşalt, aynı yerden yeniden bağlan. */
-export async function reloadCurrent(item: QueueItem, positionMs: number): Promise<boolean> {
-  invalidateUrl(item.sourceId);
-  return startItem(item, { startMs: positionMs });
 }
 
 export function markUnloaded(): void {

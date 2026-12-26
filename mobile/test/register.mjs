@@ -20,7 +20,7 @@ const FAKES = {
     "src/lib/history.ts": "history.mjs",
     "src/lib/downloads.ts": "downloads.mjs",
     "src/store/useDownloadStore.ts": "downloadstore.mjs",
-    "src/lib/playlistRadio.ts": "pradio.mjs",
+    "src/lib/listRecommend.ts": "pradio.mjs",
   },
   engine: { "src/lib/downloads.ts": "downloads.mjs" },
   styles: {

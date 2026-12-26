@@ -1,85 +1,90 @@
+import { create } from "zustand";
+
 import { getDb } from "./db";
-import { getProfile, hasStyle, updateProfile, type PlaylistProfile } from "./playlistProfile";
+import { readStoredProfile } from "./playlistPrefs";
+import {
+  getPlaylistStyle,
+  hasStyle,
+  loadPlaylistStyles as loadShared,
+  setPlaylistStyle,
+  type PlaylistStyle,
+} from "./playlistProfile";
 import { getSupabase, getUserId } from "./sync/client";
-import { notifyLocalChange, subscribeSync } from "./sync/engine";
+import { subscribeSync } from "./sync/engine";
+import { parseStyle } from "./tasteCore";
 
 /**
- * Listenin SEÇİLEN tarzı iki cihazda ortak: `playlists.style_json` (masaüstü v1.9.9,
- * migration v11). `playlistProfile.ts`'teki yerel kopya eşzamanlı okunur (çalma sırasında
- * veritabanı beklenemez); sıklık, "bu listede önerme" ve öğrenilen puanlar cihaza özel kalır.
+ * Listenin SEÇİLEN tarzı ortak dosyada (`playlistProfile.ts`) ve `playlists.style_json`
+ * sütunundadır. Burada yalnız telefonun iki işi var: ekranların tazelenmesi ve
+ * v1.0.6'ya kadar cihazda duran tarzların bir kez o sütuna taşınması.
  */
-type Style = Pick<PlaylistProfile, "filters" | "styles" | "isolate">;
 type Row = { id: string; style_json: string | null };
 
 /** Yerel tarzların bir kereliğine senkronlanan sütuna taşındığı işareti. */
 const MIGRATED_KEY = "resonance.stylesMigrated";
 
 const storage = () => (globalThis as { localStorage?: Storage }).localStorage;
+const migrated = () => !!storage()?.getItem(MIGRATED_KEY);
 
-function parseStyle(raw: string): Style | null {
-  try {
-    const p = JSON.parse(raw) as Partial<Style> | null;
-    if (!p || typeof p !== "object") return null;
-    return {
-      filters: Array.isArray(p.filters) ? p.filters : [],
-      styles: Array.isArray(p.styles) ? p.styles : [],
-      isolate: p.isolate !== false,
-    };
-  } catch {
-    return null;
-  }
+/** Tarzlar değişti → çipleri gösteren ekranlar yeniden okur. */
+const useStyleVersion = create<{ n: number }>(() => ({ n: 0 }));
+const changed = () => useStyleVersion.setState((s) => ({ n: s.n + 1 }));
+
+export function usePlaylistStyle(id: string | undefined): PlaylistStyle {
+  useStyleVersion((s) => s.n);
+  return getPlaylistStyle(id ?? "");
 }
 
-const pick = (p: PlaylistProfile): Style => ({ filters: p.filters, styles: p.styles, isolate: p.isolate });
-const isDefault = (p: PlaylistProfile): boolean => !hasStyle(p) && p.isolate;
-
-/** Açılışta ve başka cihazdan değişiklik gelince: sütundaki tarz yerel kopyayı ezer. */
-export async function loadPlaylistStyles(): Promise<void> {
-  const db = await getDb();
-  const rows = await db.select<Row[]>("SELECT id, style_json FROM playlists WHERE deleted = 0 AND style_json IS NOT NULL");
-  for (const { id, style_json } of rows) {
-    const style = style_json ? parseStyle(style_json) : null;
-    if (style && JSON.stringify(style) !== JSON.stringify(pick(getProfile(id)))) updateProfile(id, style);
-  }
-}
-
-async function writeStyle(id: string): Promise<void> {
-  const db = await getDb();
-  await db.execute("UPDATE playlists SET style_json = $1, updated_at = $2 WHERE id = $3", [
-    JSON.stringify(pick(getProfile(id))),
-    Date.now(),
-    id,
-  ]);
-  notifyLocalChange();
-}
-
-/** Tarz penceresinin "kaydet"i: yerel kopya hemen, senkronlanan sütun ardından. */
-export async function savePlaylistStyle(id: string, patch: Partial<PlaylistProfile>): Promise<void> {
-  updateProfile(id, patch);
-  await writeStyle(id);
+/** Cihazda kalmış eski tarz; varsayılansa (taşınacak bir şey yok) null. */
+function legacyStyle(id: string): PlaylistStyle | null {
+  const style = parseStyle(JSON.stringify(readStoredProfile(id)));
+  return style && (hasStyle(style) || !style.isolate) ? style : null;
 }
 
 /**
- * v1.0.6'ya kadar tarzlar yalnız bu telefondaydı → bir kez sütuna taşınır.
- * ⚠️ Başka cihazda seçilmiş tarzı EZMEMELİ: yalnız burada boş olan, varsayılandan farklı
- * listeler için, buluttaki değer de boşsa yazılır. Bulut okunamazsa sonraki tura kalır.
+ * Açılışta ve başka cihazdan değişiklik gelince. Taşıma henüz yapılamadıysa (oturum yok,
+ * ağ yok) eski tarz sütuna DAMGASIZ yazılır: telefonda hemen geçerli olur, buluta gitmez,
+ * buluttan gelen daha yeni tarz onu ezer.
+ */
+export async function loadPlaylistStyles(): Promise<void> {
+  if (!migrated()) {
+    const db = await getDb();
+    for (const { id } of await db.select<Row[]>("SELECT id FROM playlists WHERE deleted = 0 AND style_json IS NULL")) {
+      const style = legacyStyle(id);
+      if (!style) continue;
+      // sql-check: damga bilerek yok (yukarıdaki not).
+      await db.execute("UPDATE playlists SET style_json = $1 WHERE id = $2 AND style_json IS NULL", [JSON.stringify(style), id]);
+    }
+  }
+  await loadShared();
+  changed();
+}
+
+export async function savePlaylistStyle(id: string, style: PlaylistStyle): Promise<void> {
+  const saving = setPlaylistStyle(id, style);
+  changed(); // bellek kopyası hemen değişti
+  await saving;
+}
+
+/**
+ * v1.0.6'ya kadar tarzlar yalnız bu telefondaydı → bir kez buluta taşınır.
+ * ⚠️ Başka cihazda seçilmiş tarzı EZMEMELİ: yalnız sütunda hâlâ telefonun eski tarzı duran
+ * listeler için, buluttaki değer boşsa damgalanır. Bulut okunamazsa sonraki tura kalır.
  */
 export async function migrateLocalStyles(): Promise<void> {
-  if (storage()?.getItem(MIGRATED_KEY)) return;
+  if (migrated()) return;
   const supabase = getSupabase();
   if (!supabase || !(await getUserId())) return;
+  await loadPlaylistStyles();
   const db = await getDb();
-  const empty = await db.select<Row[]>("SELECT id, style_json FROM playlists WHERE deleted = 0 AND style_json IS NULL");
-  const ids = empty.map((r) => r.id).filter((id) => !isDefault(getProfile(id)));
+  const rows = await db.select<Row[]>("SELECT id, style_json FROM playlists WHERE deleted = 0 AND style_json IS NOT NULL");
+  const ids = rows.filter((r) => JSON.stringify(legacyStyle(r.id)) === r.style_json).map((r) => r.id);
   if (ids.length) {
     const { data, error } = await supabase.from("playlists").select("id,style_json").in("id", ids);
     if (error) throw new Error(error.message);
     const cloud = new Map((data as Row[]).map((r) => [r.id, r.style_json]));
-    for (const id of ids) {
-      const theirs = parseStyle(cloud.get(id) ?? "");
-      if (theirs) updateProfile(id, theirs);
-      await writeStyle(id);
-    }
+    for (const id of ids) await setPlaylistStyle(id, parseStyle(cloud.get(id)) ?? getPlaylistStyle(id));
+    changed();
   }
   storage()?.setItem(MIGRATED_KEY, "1");
 }
