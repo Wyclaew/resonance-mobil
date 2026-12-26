@@ -76,6 +76,10 @@ export async function inspectBackup(db: RawDb, latestVersion: number): Promise<B
  * daha yeni duran SİLME kayıtları ilk turda kazanır ve geri getirilen liste
  * hemen yeniden silinirdi.
  *
+ * Liste üyeliğinde damga yetmez: motorun silme koruması (`engine.ts` keepRemoval) yalnız
+ * `added_at`i silmeden sonra olan satırı yeniden ekleme sayar → canlı üyeliklerin eklenme
+ * zamanı da ilerler, kendi aralarındaki sıra korunur.
+ *
  * ⚠️ Yedekten SONRA eklenenler buluttan yine gelir (birleşir, silinmez).
  * Dokunulmayanlar: `tracks` (0 damgası yer tutucu demek), `play_history` ve
  * `recommendation_history` (silme kaydı yok, zaten birleşir), cihaz durumu.
@@ -87,6 +91,10 @@ export async function stampRestoredWins(db: RawDb, now: number, settingKeys: Ite
     BEGIN IMMEDIATE;
     UPDATE playlists SET updated_at = ${at};
     UPDATE playlist_tracks SET updated_at = ${at};
+    UPDATE playlist_tracks SET added_at = ${at} + o.n
+      FROM (SELECT rowid AS r, ROW_NUMBER() OVER (ORDER BY added_at, rowid) AS n
+              FROM playlist_tracks WHERE deleted = 0) AS o
+     WHERE playlist_tracks.rowid = o.r;
     UPDATE votes SET updated_at = ${at};
     UPDATE blocked_artists SET updated_at = ${at};
     UPDATE artist_prefs SET updated_at = ${at};

@@ -111,3 +111,21 @@ test("dosya değişimi: yerleşir, geri alınır, yarıda kesilirse açılışta
   assert.equal(read(), "yeni");
   assert.equal(files.size(OLD_NAME), null);
 });
+
+test("geri yüklenen kazanırsa şarkılar bulutta sonradan silinmiş olsa da kalır", async () => {
+  const db = open();
+  await runMigrations(db, MIGRATIONS);
+  db.raw.exec(`
+    INSERT INTO playlists (id, name, created_at, updated_at) VALUES ('L', 'x', 1, 1);
+    INSERT INTO tracks (id, source, source_id, title, artist, added_at) VALUES ('a','youtube','a','a','a',1), ('b','youtube','b','b','b',1), ('c','youtube','c','c','c',1);
+    INSERT INTO playlist_tracks (playlist_id, track_id, position, added_at, updated_at, deleted)
+      VALUES ('L','a',0,30,30,0), ('L','b',1,20,20,0), ('L','c',2,10,40,1);
+  `);
+  const removedInCloudAt = 900;
+  await stampRestoredWins(db, 1000, []);
+  const rows = db.raw.prepare("SELECT track_id, added_at, deleted FROM playlist_tracks ORDER BY added_at").all();
+  const live = rows.filter((r) => !r.deleted);
+  assert.deepEqual(live.map((r) => r.track_id), ["b", "a"]);
+  assert.ok(live.every((r) => r.added_at > removedInCloudAt));
+  assert.equal(rows.find((r) => r.track_id === "c").added_at, 10);
+});
