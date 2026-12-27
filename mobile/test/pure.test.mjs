@@ -4,6 +4,7 @@ import test from "node:test";
 import * as extractor from "./stubs/extractor.mjs";
 import { median } from "../src/audio/gain.ts";
 import { shouldResume } from "../src/audio/earlyEnd.ts";
+import { canRecover, markPlaying, playingAgeMs } from "../src/audio/playingMark.ts";
 import { resolveCached } from "../src/audio/urlCache.ts";
 import { karmaLabel } from "../src/lib/fmt.ts";
 import * as prefs from "../src/lib/playlistPrefs.ts";
@@ -64,4 +65,16 @@ test("ölçülmemiş parçanın kazancı ortancadan gelir", () => {
   assert.equal(median([]), null);
   assert.equal(median([0.9, 0.2, 0.5]), 0.5);
   assert.equal(median([0.2, 0.4]).toFixed(2), "0.30");
+});
+
+test("yarıda kesilen müzik yalnız az önce çalıyorduysa ve döngüye girmeden sürer", () => {
+  markPlaying(true);
+  assert.ok(playingAgeMs() < 1000);
+  markPlaying(false); // kullanıcı duraklattı
+  assert.equal(playingAgeMs(), null);
+
+  const min = 60_000;
+  assert.equal(canRecover(10_000, Infinity), true);
+  assert.equal(canRecover(3 * 60 * min, Infinity), false); // saatler sonra ses açılmaz
+  assert.equal(canRecover(10_000, 0.5 * min), false); // art arda ölüyor
 });

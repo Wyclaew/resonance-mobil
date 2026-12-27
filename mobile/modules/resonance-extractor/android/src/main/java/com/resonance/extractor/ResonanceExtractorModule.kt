@@ -203,6 +203,9 @@ class ResonanceExtractorModule : Module() {
         Function("startHeadlessTask") { taskKey: String ->
             appContext.reactContext?.let { ResonanceControl.startHeadlessTask(it, taskKey) } ?: false
         }
+        Function("stopIdleService") {
+            ResonanceControl.stopIfIdle()
+        }
         Function("holdCpu") { ms: Double ->
             appContext.reactContext?.let { ResonanceControl.holdCpu(it, ms.toLong()) }
         }

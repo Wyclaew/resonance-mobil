@@ -91,8 +91,7 @@ export function runStartupTasks(): void {
     if (s.type === Network.NetworkStateType.WIFI) void repairPlaceholderTracks();
   });
 
-  // Kaldığın yerden devam: kuyruk duraklatılmış gelir, adresi şimdiden ısıtılır.
-  usePlayerStore.getState().restore();
+  // Kaldığın yerden devam: kuyruk `bootPlayer`'da geri geldi, adresi şimdiden ısıtılır.
   const st = usePlayerStore.getState();
   if (st.current && st.current.source !== "local") void prewarmUrls([st.current.sourceId]);
 

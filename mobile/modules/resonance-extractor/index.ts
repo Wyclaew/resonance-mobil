@@ -40,6 +40,7 @@ interface Native {
   setCurrentGain(trackId: string, gain: number): boolean;
   startHeadlessTask(taskKey: string): boolean;
   holdCpu(ms: number): void;
+  stopIdleService(): boolean;
 }
 
 const native = requireNativeModule<Native>("ResonanceExtractor");
@@ -128,3 +129,6 @@ export const startHeadlessTask = (taskKey: string): boolean => native.startHeadl
 
 /** Çalmıyorken (ağ bekleme, indirme) işlemciyi en çok `ms` uyanık tut; 0 bırakır. */
 export const holdCpu = (ms: number): void => native.holdCpu(ms);
+
+/** Yeniden başlatılmış ama çalacak bir şeyi olmayan çalma servisini kapatır; oynatıcı kuruluysa dokunmaz. */
+export const stopIdleService = (): boolean => native.stopIdleService();

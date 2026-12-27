@@ -15,6 +15,8 @@ const NETWORK_HINTS = [
   "zaman aşımı",
   "aborted",
   "software caused connection abort",
+  "connection reset",
+  "network is unreachable",
 ];
 
 export function isNetworkError(e: unknown): boolean {

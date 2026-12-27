@@ -1,9 +1,11 @@
 import { Vibration } from "react-native";
 import TrackPlayer, { Event, State } from "react-native-track-player";
 
+import { bootPlayer } from "../lib/boot";
 import { useDownloadStore } from "../store/useDownloadStore";
 import { usePlayerStore } from "../store/usePlayerStore";
 import { setWantPlaying } from "./intent";
+import { recoverPlayback } from "./recover";
 import { voteFromNotification } from "./voteFeedback";
 
 /**
@@ -20,6 +22,7 @@ import { voteFromNotification } from "./voteFeedback";
  */
 async function safely(label: string, fn: () => Promise<unknown> | unknown) {
   try {
+    await bootPlayer(); // servis arayüzsüz yeniden doğmuş olabilir; olağan durumda hemen döner
     await fn();
   } catch (e) {
     console.error(`[audio] ${label} hatası (yutuldu):`, e);
@@ -45,6 +48,7 @@ async function playOnly(): Promise<void> {
 }
 
 export async function PlaybackService() {
+  void recoverPlayback().catch((e) => console.error("[audio] kesilen çalma sürdürülemedi:", e));
   TrackPlayer.addEventListener(Event.RemotePlay, () => safely("play", playOnly));
   // Kulaklık düğmesi / PLAY_PAUSE tuşu ayrı olaydır; dinleyicisi yoktu, basış kayboluyordu.
   TrackPlayer.addEventListener(Event.RemotePlayPause, () => safely("play-pause", () => player().toggle()));

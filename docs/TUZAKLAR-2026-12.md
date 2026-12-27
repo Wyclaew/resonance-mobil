@@ -23,6 +23,18 @@ senkron oturumu kapalı. Gerçek telefonda denenmeyenler en sonda.
 - **Kaynak kopunca `reconnect(konum)`.** `next("error")` şarkıyı bırakır; o yalnız parça bozuksa doğrudur.
 - **`whenOnline` 10 dakikadan sonra yoklamaz,** yalnız ağ olayını dinler. Her denemede kilidi uzatmak
   çevrimdışı telefonu gece boyu uyanık tutuyordu.
+- **Oynatıcı kuyruğu bir an bile boş kalmasın.** `reset` + `add` kullanma, `TrackPlayer.load` (yamalı) kullan.
+  Kuyruk boşalınca media3 bildirimi kaldırıp servisi ön plandan çıkarır; ekran kapalıyken Android 12+ geri
+  dönüşü reddeder (`ForegroundServiceStartNotAllowedException`), uyanık kilitler `DISABLED` olur ve müzik durur.
+  Denemek için: `dumpsys deviceidle force-idle deep`, sonra akışa 403 döndür.
+- **Şarkı bitince uyanık kilidi de biter.** ExoPlayer kilidi yalnız çalarken tutar (ölçüldü: bitiş ile yeni
+  parçanın yüklenmesi arasında hiçbir kilit yok). `startAt` ve kuyruk sonu beslemesi `holdCpu("load")` alır.
+  Yerel kilit tektir: doğrudan `Extractor.holdCpu` çağırma, `lib/cpuHold.ts` nedenleri birleştirir.
+- **Sıradakinin hazırlığı yalnız ağ hatasında yeniden denenir** (`PREPARE_RETRY_MS`). Bozuk parçayı denemek her
+  seferinde alternatif araması demektir.
+- **Süreç ölünce servis arayüzsüz yeniden doğar** (START_STICKY, boş niyet). Açılışın arayüzden bağımsız kısmı bu
+  yüzden `lib/boot.ts`'te; `_layout.tsx`'e ses ya da veri açılışı ekleme. `audio/recover.ts` son 5 dakikada
+  çalıyorsa sürdürür, değilse servisi kapatır.
 - **Yerel `AsyncFunction` tek iş parçacığında sırayla koşar.** Ağ bekleyen her yeni köprü işlevine
   `.runOnQueue(io)` ekle (`ResonanceExtractorModule.kt`); yoksa dokunulan şarkı radyonun arkasında bekler.
 
@@ -34,6 +46,8 @@ senkron oturumu kapalı. Gerçek telefonda denenmeyenler en sonda.
   yüklenen satır yine silinir → "Silinenler de dönsün" seçeneği satırları yeniden damgalar.
 - **Su terazisinin sahibini motor tutar** (`sync.owner`, masaüstü `eab68a4`+). `resonance.syncOwner` yalnız
   geçiş önlemi: motor, sahibi yazılmamış eski veriyi o an girilen hesaba ait sayar (`syncControl.ts`).
+- **"Geri yüklenen kazansın" yalnız silinmiş üyeliğin `added_at`ini ilerletir.** Hepsini ilerletmek zevk hesabını
+  ve "eklenme" sıralamasını bozuyordu (1.1.0'da öyleydi).
 - **`syncNow` hata fırlatmaz.** Sonuç `syncOutcome()` ile okunur.
 
 ## Masaüstü çekirdeği

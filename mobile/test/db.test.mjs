@@ -67,13 +67,14 @@ test("geri yüklenen kazansın: kullanıcı kayıtları damgalanır, yer tutucu 
   await db.execAsync(`
     INSERT INTO tracks (id, source, source_id, title, added_at, updated_at) VALUES ('youtube:a', 'youtube', 'a', '', 1, 0);
     INSERT INTO playlists (id, name, created_at, updated_at) VALUES ('p', 'Liste', 1, 5);
-    INSERT INTO settings (key, value, updated_at) VALUES ('appearance.theme', 'dark', 5), ('playback.resumeState', '{}', 5);
+    INSERT INTO settings (key, value, updated_at) VALUES ('appearance.theme', 'dark', 5), ('playback.resumeState', '{}', 5), ('playlist.block.p.x', '1', 5);
   `);
-  await stampRestoredWins(db, 1000, ["appearance.theme"]);
+  await stampRestoredWins(db, 1000, (k) => k === "appearance.theme" || k.startsWith("playlist.block."), []);
   const stamp = async (sql) => (await db.getFirstAsync(sql)).updated_at;
   assert.equal(await stamp("SELECT updated_at FROM playlists"), 1000);
   assert.equal(await stamp("SELECT updated_at FROM tracks"), 0);
   assert.equal(await stamp("SELECT updated_at FROM settings WHERE key = 'appearance.theme'"), 1000);
+  assert.equal(await stamp("SELECT updated_at FROM settings WHERE key = 'playlist.block.p.x'"), 1000);
   assert.equal(await stamp("SELECT updated_at FROM settings WHERE key = 'playback.resumeState'"), 5);
 });
 
@@ -122,10 +123,12 @@ test("geri yüklenen kazanırsa şarkılar bulutta sonradan silinmiş olsa da ka
       VALUES ('L','a',0,30,30,0), ('L','b',1,20,20,0), ('L','c',2,10,40,1);
   `);
   const removedInCloudAt = 900;
-  await stampRestoredWins(db, 1000, []);
+  const gone = ["a", "c"].map((track_id) => ({ playlist_id: "L", track_id }));
+  await stampRestoredWins(db, 1000, () => false, gone);
   const rows = db.raw.prepare("SELECT track_id, added_at, deleted FROM playlist_tracks ORDER BY added_at").all();
   const live = rows.filter((r) => !r.deleted);
-  assert.deepEqual(live.map((r) => r.track_id), ["b", "a"]);
-  assert.ok(live.every((r) => r.added_at > removedInCloudAt));
+  assert.ok(live.find((r) => r.track_id === "a").added_at > removedInCloudAt);
+  // Silinmemiş şarkının eklenme tarihi (zevk hesabı, sıralama) bozulmaz.
+  assert.equal(live.find((r) => r.track_id === "b").added_at, 20);
   assert.equal(rows.find((r) => r.track_id === "c").added_at, 10);
 });

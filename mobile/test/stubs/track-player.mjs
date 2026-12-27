@@ -16,6 +16,7 @@ export default {
   pause: async () => void tp.log.push("pause"),
   seekTo: async (s) => void tp.log.push("seek" + s),
   reset: async () => { await tick(); tp.queue = []; tp.active = 0; },
+  load: async (t) => { await tick(); tp.queue = [t]; tp.active = 0; },
   add: async (t) => { await tick(); tp.queue.push(t); },
   remove: async (idx) => { await tick(); for (const i of [...idx].sort((a, b) => b - a)) { tp.queue.splice(i, 1); if (i < tp.active) tp.active--; } },
   removeUpcomingTracks: async () => { await tick(); tp.queue.splice(tp.active + 1); },

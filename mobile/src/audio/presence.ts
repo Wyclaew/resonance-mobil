@@ -1,7 +1,9 @@
 import TrackPlayer, { Event, State } from "react-native-track-player";
 import { AppState } from "react-native";
 
+import { wantsPlayback } from "./intent";
 import * as engine from "./player";
+import { markPlaying } from "./playingMark";
 import { isDbReplacing } from "../lib/db";
 import { publishDeviceQueue } from "../lib/deviceQueue";
 import { publishNowPlaying } from "../lib/nowPlaying";
@@ -130,6 +132,7 @@ async function publish(positionMs: number, force: boolean): Promise<void> {
   // device_queue kendi kısıtlarını ayrıca uyguluyor.
   if (!force && now - lastSave < SAVE_EVERY_MS) return;
   lastSave = now;
+  if (wantsPlayback()) markPlaying(true); // işaret taze kalsın (recover.ts)
   const body = resumeBody();
   if (body && (force || body !== lastBody)) {
     lastBody = body;

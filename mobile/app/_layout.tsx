@@ -11,10 +11,6 @@ import { Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 
 import "../global.css";
-import { installAutoAdvance } from "../src/audio/autoAdvance";
-import { installKeepAlive } from "../src/audio/keepAlive";
-import { setupAudio } from "../src/audio/player";
-import { installPresence } from "../src/audio/presence";
 import { AddToPlaylistSheet } from "../src/components/AddToPlaylistSheet";
 import { BarMark } from "../src/components/BarMark";
 import { MiniPlayer } from "../src/components/MiniPlayer";
@@ -27,17 +23,13 @@ import { TrackSheet } from "../src/components/TrackSheet";
 import { UpdateDialog } from "../src/components/UpdateDialog";
 import { VersionSheet } from "../src/components/VersionSheet";
 import { Button } from "../src/components/ui";
+import { bootData, bootPlayer } from "../src/lib/boot";
 import { sendReport } from "../src/lib/bugReport";
-import { getDb } from "../src/lib/db";
-import { initDeviceId } from "../src/lib/device";
 import { installErrorCapture } from "../src/lib/errorLog";
 import { t } from "../src/lib/i18n.mobile";
-import { loadMobileSettings } from "../src/lib/mobileSettings";
 import { repairPlaceholderTracks } from "../src/lib/repairTracks";
 import { runStartupTasks } from "../src/lib/startup";
 import { startSyncIfReady } from "../src/lib/syncControl";
-import { hydrateLocalStorage, installWebShims } from "../src/lib/webShims";
-import { installPlaybackState } from "../src/store/usePlayback";
 import { useSettingsStore } from "../src/store/useSettingsStore";
 import { buildPalette, themeVars, useColors } from "../src/theme";
 
@@ -58,6 +50,7 @@ SplashScreen.setOptions({ fade: true, duration: 150 });
  *   3) ayarlar        → dil/tema, öneri ayarları
  *   4) ses motoru     → arka plan servisi
  *   5) senkron + arka plan işleri → arayüzü bekletmeden
+ * 0-3 `bootData`, 4 `bootPlayer` (lib/boot.ts): çalma servisi arayüzsüz de koşturur.
  */
 export default function RootLayout() {
   const [error, setError] = useState<string | null>(null);
@@ -86,18 +79,10 @@ export default function RootLayout() {
   useEffect(() => {
     void (async () => {
       try {
-        installWebShims();
-        // Birbirinden bağımsız adımlar paralel (açılış süresi): depo ön yükleme, cihaz
-        // kimliği ve veritabanı (migration). Ayarlar veritabanını, ses ayarları bekler.
-        await Promise.all([hydrateLocalStorage(), initDeviceId(), getDb()]);
-        await Promise.all([useSettingsStore.getState().load(), loadMobileSettings()]);
+        await bootData();
         // Tema/vurgu artık belli → açılış animasyonu kullanıcının renginde başlayabilir.
         setThemeReady(true);
-        await setupAudio();
-        installPlaybackState();
-        installAutoAdvance();
-        installKeepAlive();
-        installPresence();
+        await bootPlayer();
         setReady(true);
         runStartupTasks();
         // Senkron arayüzü BEKLETMEZ: giriş yapılmamışsa sessizce çıkar,

@@ -78,3 +78,24 @@ test("parça track-player'a kazancıyla verilir", async () => {
   assert.equal(typeof tp.queue[0].gain, "number");
   assert.ok(tp.queue[0].gain > 0 && tp.queue[0].gain <= 1);
 });
+
+test("sıradaki ağ yüzünden hazırlanamazsa yeniden denenir, bozuk parça denenmez", async () => {
+  await engine.startItem(item("g1"));
+  const failWith = (message) => (extractor.impl.resolve = async () => { throw new Error(message); });
+  failWith("UnknownHostException: resolve host");
+  assert.equal(await engine.prepareUpcoming({ item: item("g2"), index: 1 }), false);
+  failWith("çözülemedi");
+  assert.equal(await engine.prepareUpcoming({ item: item("g3"), index: 1 }), true);
+});
+
+test("uyanık kilidi: kısa istek uzun olanı kısaltmaz, hepsi bitince bırakılır", async () => {
+  const { holdCpu, releaseCpu } = await import("../src/lib/cpuHold.ts");
+  extractor.holds.length = 0;
+  holdCpu("offline", 600_000);
+  holdCpu("download", 300_000);
+  assert.ok(extractor.holds.at(-1) > 590_000);
+  releaseCpu("offline");
+  assert.ok(extractor.holds.at(-1) > 290_000 && extractor.holds.at(-1) <= 300_000);
+  releaseCpu("download");
+  assert.equal(extractor.holds.at(-1), 0);
+});

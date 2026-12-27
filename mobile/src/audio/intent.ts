@@ -1,4 +1,5 @@
 import { holdAwake } from "./awake";
+import { markPlaying } from "./playingMark";
 
 /**
  * Kullanıcının ÇALMA NİYETİ: çalsın mı? Tek kaynak; motor, bekçi, uyku ve kuyruk okur.
@@ -21,6 +22,7 @@ export function noteSystemPause(): void {
 function apply(v: boolean): void {
   wantPlaying = v;
   holdAwake("playback", v);
+  markPlaying(v);
 }
 
 export function wantsPlayback(): boolean {

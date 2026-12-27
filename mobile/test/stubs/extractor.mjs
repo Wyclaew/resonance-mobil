@@ -6,4 +6,7 @@ const no = async () => [];
 export const radio = no, search = no, searchVideos = no, playlist = no, scanLocal = no, loudness = no, isIgnoringBatteryOptimizations = () => true;
 export const SLEEP_FINISHED_EVENT = "resonance-sleep-finished";
 export const pickStream = (streams) => streams[0];
-export const setSleepTimer = () => true, setVoteState = () => true, setCurrentGain = () => true, startHeadlessTask = () => true, holdCpu = () => {};
+export const setSleepTimer = () => true, setVoteState = () => true, setCurrentGain = () => true, startHeadlessTask = () => true;
+export const stopIdleService = () => true;
+export const holds = [];
+export const holdCpu = (ms) => void holds.push(ms);

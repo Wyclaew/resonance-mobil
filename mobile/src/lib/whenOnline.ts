@@ -1,6 +1,6 @@
 import * as Network from "expo-network";
 
-import * as Extractor from "../../modules/resonance-extractor";
+import { holdCpu } from "./cpuHold";
 
 const RETRY_MS = 20_000;
 /**
@@ -33,7 +33,7 @@ export function whenOnline(fn: () => void): void {
   // ⛔ BUG'DI: her 20 sn'lik deneme kilidi 10 dk daha uzatıyordu; gece boyu çevrimdışı
   // telefon hiç uyumuyordu.
   const left = ACTIVE_WAIT_MS - (now - outageStart);
-  if (left > 0) Extractor.holdCpu(left);
+  if (left > 0) holdCpu("offline", left);
   sub = Network.addNetworkStateListener((st) => {
     if (st.isConnected && st.isInternetReachable !== false) fire(SETTLE_MS);
   });

@@ -198,3 +198,29 @@ test("bağlantı kopunca şarkı bırakılmaz, aynı saniyeden beklenir", async 
   assert.equal(eng.started.at(-1), "t0");
   assert.equal(eng.startMs, 120_000);
 });
+
+test("sıradaki hazırlanamazsa şarkı bitmeden yeniden denenir", async (ctx) => {
+  ctx.mock.timers.enable({ apis: ["setTimeout"] });
+  const list = tracks(3);
+  let ok = false;
+  Object.assign(eng, { prepareOk: () => ok, prepareCalls: 0 });
+  ctx.after(() => (eng.prepareOk = null));
+  await S.getState().playNow(list[0], list);
+  await Promise.resolve();
+  assert.equal(eng.prepareCalls, 1);
+  ok = true;
+  ctx.mock.timers.tick(4000);
+  await Promise.resolve();
+  assert.equal(eng.prepareCalls, 2);
+  ctx.mock.timers.tick(60_000);
+  assert.equal(eng.prepareCalls, 2);
+});
+
+test("çevrimdışıyken uzun listede ilerideki indirilmiş şarkı bulunur", async (ctx) => {
+  const list = tracks(40);
+  globalThis.__downloaded = new Set(["t30"]);
+  ctx.after(() => delete globalThis.__downloaded);
+  Object.assign(eng, { fail: (i) => i.id !== "t30", errorText: "UnknownHostException: resolve host" });
+  await S.getState().playNow(list[0], list);
+  assert.equal(S.getState().current.id, "t30");
+});

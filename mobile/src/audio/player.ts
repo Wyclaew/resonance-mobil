@@ -9,6 +9,7 @@ import TrackPlayer, {
 import * as Extractor from "../../modules/resonance-extractor";
 import { cachedPath, currentSourceId } from "../lib/downloads";
 import { isPlayableHere } from "../lib/localAudio";
+import { isNetworkError } from "../lib/netError";
 import { getMobileSettings, onCellular } from "../lib/mobileSettings";
 import { announceRelink, findAlternative, findStandIn, isUnavailable } from "../lib/relink";
 import { fillIfPlaceholder } from "../lib/repairTracks";
@@ -272,8 +273,9 @@ async function load(
   const started = await withQueue(async () => {
     if (mine !== loadToken) return false;
     prepared = null;
-    await TrackPlayer.reset();
-    await TrackPlayer.add(toRntp(shown, url, gain));
+    // ⛔ `reset` + `add` DEĞİL (ölçüldü): kuyruk bir an boşalınca servis ön plandan çıkıyor,
+    // ekran kapalıyken geri dönemiyor ve müzik kilitsiz, ağsız kalıp duruyordu.
+    await TrackPlayer.load(toRntp(shown, url, gain));
     loadedUid = item.uid;
     if (opts.startMs && opts.startMs > 0) await TrackPlayer.seekTo(opts.startMs / 1000);
     return mine === loadToken;
@@ -283,7 +285,7 @@ async function load(
   const autoplay = opts.autoplay !== false && pauseCount() === pausesBefore;
   if (!autoplay) await TrackPlayer.pause();
   else {
-    // `reset()` "durdu" olayı üretip bekçinin niyetini düşürebiliyor; parça hiç
+    // Yükleme "duraklatıldı" olayı üretip bekçinin niyetini düşürebiliyor; parça hiç
     // "çalıyor"a geçmezse (takılma) bekçi devre dışı kalırdı → niyet burada tazelenir.
     setWantPlaying(true);
     await TrackPlayer.play();
@@ -296,11 +298,13 @@ async function load(
  * Sıradaki öğeyi track-player kuyruğuna ekler (boşluksuz geçiş için).
  * `null` → sıradaki yok (liste sonu, uyku "şarkı bitince", tekrar-tek).
  * Son istek geçerlidir: `null` da bekleyen hazırlığı iptal eder.
+ * `false`: ağ yüzünden hazırlanamadı ve istek hâlâ geçerli → çağıran yeniden dener.
+ * Bozuk parça yeniden DENENMEZ (her deneme alternatif araması demek); sırası gelince atlanır.
  */
-export async function prepareUpcoming(next: { item: QueueItem; index: number } | null): Promise<void> {
+export async function prepareUpcoming(next: { item: QueueItem; index: number } | null): Promise<boolean> {
   const mine = ++prepareToken;
   const owner = loadedUid;
-  if (!owner) return;
+  if (!owner) return true;
   const stale = () => mine !== prepareToken || loadedUid !== owner;
   try {
     if (!next) {
@@ -309,15 +313,15 @@ export async function prepareUpcoming(next: { item: QueueItem; index: number } |
         prepared = null;
         await TrackPlayer.removeUpcomingTracks();
       });
-      return;
+      return true;
     }
     if (prepared?.uid === next.item.uid) {
       prepared = { ...prepared, index: next.index };
-      return;
+      return true;
     }
     const gainReady = startGain(next.item);
     const { url, local } = await withTimeout(sourceFor(next.item), 20_000, "sıradaki adres");
-    if (stale()) return;
+    if (stale()) return true;
     const gain = await gainReady();
     await withQueue(async () => {
       if (stale()) return;
@@ -341,9 +345,10 @@ export async function prepareUpcoming(next: { item: QueueItem; index: number } |
       if (old.length) await TrackPlayer.remove(old);
       console.log(`[audio] sıradaki hazır: ${next.item.title}`);
     });
+    return true;
   } catch (e) {
-    // Sessiz: sıra gelince normal yoldan yeniden denenir.
     console.warn("[audio] sıradaki hazırlanamadı:", e instanceof Error ? e.message : e);
+    return stale() || !isNetworkError(e);
   }
 }
 

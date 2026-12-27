@@ -1,7 +1,7 @@
 import * as Network from "expo-network";
 import { create } from "zustand";
 
-import * as Extractor from "../../modules/resonance-extractor";
+import { holdCpu, releaseCpu } from "../lib/cpuHold";
 import { holdAwake } from "../audio/awake";
 import {
   currentSourceId,
@@ -182,7 +182,7 @@ export const useDownloadStore = create<DownloadState>((set, get) => {
 
         update(track.id, { status: "running", progress: 0, error: undefined });
         let lastTick = 0;
-        Extractor.holdCpu(CPU_HOLD_MS);
+        holdCpu("download", CPU_HOLD_MS);
         const ctl = new AbortController();
         let finished = () => {};
         active = { item, ctl, done: new Promise<void>((r) => (finished = r)) };
@@ -250,6 +250,7 @@ export const useDownloadStore = create<DownloadState>((set, get) => {
     } finally {
       running = false;
       holdAwake("download", false);
+      releaseCpu("download"); // iş bitti: süre dolana dek (5 dk) boşuna uyanık kalmasın
     }
   }
 

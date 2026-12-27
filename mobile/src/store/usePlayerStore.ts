@@ -8,6 +8,7 @@ import { useSleepTimer } from "../audio/sleepTimer";
 import { invalidateUrl, prewarmUrls } from "../audio/urlCache";
 import type { RemoteQueue } from "../lib/deviceQueue";
 import { loadDiscoverySession, saveDiscoverySession, type DiscoverySession } from "../lib/discoverySession";
+import { holdCpu, releaseCpu } from "../lib/cpuHold";
 import { cachedPath, cachedTracks, isNetworkError } from "../lib/downloads";
 import { recordPlay } from "../lib/history";
 import { t } from "../lib/i18n.mobile";
@@ -209,6 +210,18 @@ function toRecItem(r: Recommendation, playlistId: string): QueueItem {
   return { ...toItem(r, playlistId), isRecommendation: true };
 }
 
+/**
+ * Sıradaki hazırlanamadıysa yeniden deneme aralıkları (sonuncusu tekrarlanır).
+ * ⛔ BUG'DI (ölçüldü): tek kısa kopma yetiyordu; bağlantı saniyeler sonra dönse de şarkı
+ * bitene dek yeniden denenmiyor, geçişte sessizlik oluyordu.
+ */
+const PREPARE_RETRY_MS = [4000, 10_000, 20_000, 30_000];
+/**
+ * Yüklenirken ExoPlayer'ın uyanık kilidi yok (ölçüldü: şarkı bitince hiçbir kilit kalmıyor)
+ * → ekran kapalıysa işlemci uyuyup müzik orada kalabilirdi. Adres sınırı 20 sn + hata yolu.
+ */
+const LOAD_HOLD_MS = 60_000;
+
 /** Art arda çok hatada sıradakini denemeden önce bekleme. */
 const RETRY_PAUSE_MS = 8000;
 
@@ -218,15 +231,18 @@ function withDeadline<T>(p: Promise<T>, ms: number): Promise<T | null> {
 
 /**
  * Ağsız çalınabilecek sıradaki öğe: telefondaki dosya, kalıcı indirilen ya da
- * önbellekteki (önden indirilmiş) parça. En fazla 15 öğe ileri bakılır.
+ * önbellekteki (önden indirilmiş) parça. Önbellek sorgusu en çok 15 öğe için yapılır.
+ * ⛔ BUG'DI: hiçbirinde 15 öğeden ileri bakılmıyordu; uzun listede daha ilerideki
+ * indirilmiş şarkı bulunmayıp müzik susuyordu.
  */
+const CACHE_LOOKAHEAD = 15;
 async function nextReadyOffline(queue: QueueItem[], from: number): Promise<number | null> {
   const downloaded = useDownloadStore.getState().downloaded;
-  for (let k = 1; k < Math.min(queue.length, 16); k++) {
+  for (let k = 1; k < queue.length; k++) {
     const at = (from + k) % queue.length;
     const cand = queue[at];
     if (isPlayableHere(cand) || downloaded.has(cand.id)) return at;
-    if (cand.source !== "local" && (await cachedPath(cand.id).catch(() => null))) return at;
+    if (k <= CACHE_LOOKAHEAD && cand.source !== "local" && (await cachedPath(cand.id).catch(() => null))) return at;
   }
   return null;
 }
@@ -318,8 +334,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     return { index: 0 };
   }
 
+  let prepareRetry: ReturnType<typeof setTimeout> | null = null;
+
   /** Sıradakini track-player kuyruğuna koy (boşluksuz geçiş). */
-  function prepareNext(): void {
+  function prepareNext(attempt = 0): void {
+    if (prepareRetry) clearTimeout(prepareRetry);
+    prepareRetry = null;
     const st = get();
     if (!st.current || engine.loadedItemUid() !== st.current.uid) return;
     // Tekrar-tek ve "şarkı bitince dur": kuyruk bitmeli ki olay gelsin.
@@ -334,7 +354,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     }
     const item = st.queue[plan.index];
     if (!item || item.uid === st.current.uid) return void engine.prepareUpcoming(null);
-    void engine.prepareUpcoming({ item, index: plan.index });
+    void engine.prepareUpcoming({ item, index: plan.index }).then((ok) => {
+      if (ok) return;
+      const wait = PREPARE_RETRY_MS[Math.min(attempt, PREPARE_RETRY_MS.length - 1)];
+      if (prepareRetry) clearTimeout(prepareRetry);
+      prepareRetry = setTimeout(() => prepareNext(attempt + 1), wait);
+    });
   }
 
   /** Bir parça çalmaya başladıktan sonra: hazırlık, besleme, ısıtma, ön indirme. */
@@ -355,13 +380,17 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     if (!item) return;
     loadingSince = Date.now();
     // Bekçi (keepAlive) "kullanıcı çalmak istiyor"u bilsin — yükleme takılırsa kurtarır.
-    if (opts.autoplay !== false) setWantPlaying(true);
+    if (opts.autoplay !== false) {
+      setWantPlaying(true);
+      holdCpu("load", LOAD_HOLD_MS);
+    }
     leftUid = null;
     // Konum yükleme bitene dek durur: yeniden deneme baştan başlamasın, çubuk 0'a düşmesin.
     set({ index, current: item, loading: true, error: null, pendingStartMs: opts.startMs ?? 0 });
     try {
       const ok = await engine.startItem(item, opts);
       if (!ok) return; // daha yeni bir yükleme başladı
+      releaseCpu("load");
       set({ loading: false, pendingStartMs: 0 });
       afterStart();
     } catch (e) {
@@ -399,6 +428,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         }
         if (offline) {
           void engine.silenceStale();
+          releaseCpu("load"); // buradan sonra kilidi bağlantı bekleme tutar
           set({ loading: false, error: t("m.player.offline"), pendingStartMs: opts.startMs ?? 0 });
           whenOnline(() => {
             const now = get();
@@ -458,6 +488,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       if (playAfter) {
         playWhenRefilled = true;
         set({ loading: true });
+        holdCpu("load", LOAD_HOLD_MS);
       }
       return;
     }
@@ -470,7 +501,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       set({ radioActive: true, radioPlaylistId: playlistId });
     }
     refilling = true;
-    if (playAfter) set({ loading: true });
+    if (playAfter) {
+      set({ loading: true });
+      holdCpu("load", LOAD_HOLD_MS);
+    }
     try {
       const s = useSettingsStore.getState();
       const upcoming = st.queue.length - st.index - 1;
@@ -492,6 +526,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       if (!recs.length) {
         if (playAfter) {
           setWantPlaying(false);
+          releaseCpu("load");
           set({ loading: false });
           useToastStore.getState().show(t("rec.exhausted"), "info");
         }

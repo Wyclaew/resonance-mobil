@@ -112,6 +112,33 @@ index a0f995c..fde45e8 100644
              when (reason) {
                  Player.MEDIA_ITEM_TRANSITION_REASON_AUTO -> playerEventHolder.updateAudioItemTransition(
                      AudioItemTransitionReason.AUTO(oldPosition)
+diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/players/QueuedAudioPlayer.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/players/QueuedAudioPlayer.kt
+index dd4bd40..33dc71d 100644
+--- a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/players/QueuedAudioPlayer.kt
++++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/players/QueuedAudioPlayer.kt
+@@ -88,14 +88,14 @@ class QueuedAudioPlayer(
+     }
+ 
+     override fun load(item: AudioItem) {
+-        if (queue.isEmpty()) {
+-            add(item)
+-        } else {
+-            exoPlayer.addMediaItem(currentIndex + 1, item.toMediaItem())
+-            exoPlayer.removeMediaItem(currentIndex)
+-            exoPlayer.seekTo(currentIndex, C.TIME_UNSET)
+-            exoPlayer.prepare()
+-        }
++        // Resonance: kuyruk hiç boş kalmadan değişir. Boş kuyrukta media3 bildirimi kaldırıp
++        // ön plandan çıkar; ekran kapalıyken Android 12+ geri dönmesine izin vermez.
++        val media = item.toMediaItem()
++        queue.clear()
++        queue.add(media)
++        exoPlayer.playWhenReady = false
++        exoPlayer.setMediaItem(media)
++        exoPlayer.prepare()
+     }
+ 
+     /**
 diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/model/Track.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/model/Track.kt
 index 6527258..31a153d 100644
 --- a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/model/Track.kt
@@ -172,7 +199,7 @@ index 13a6c60..de4e441 100644
      }
  
 diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
-index b495b5a..97b5520 100644
+index b495b5a..c686063 100644
 --- a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
 +++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
 @@ -9,6 +9,7 @@ import android.os.Binder
@@ -207,7 +234,17 @@ index b495b5a..97b5520 100644
      }
  
      enum class AppKilledPlaybackBehavior(val string: String) {
-@@ -206,7 +217,8 @@ class MusicService : HeadlessJsMediaService() {
+@@ -165,6 +176,9 @@ class MusicService : HeadlessJsMediaService() {
+ 
+     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+         onStartCommandIntentValid = intent != null
++        // Resonance: süreç ölünce sistem servisi boş niyetle yeniden başlatır. JS'in açılıp
++        // çalmayı sürdürebilmesi için ekran kapalıyken işlemci bu kadar uyanık kalsın.
++        if (intent == null) ResonanceControl.holdCpu(this, RESTART_HOLD_MS)
+         Timber.d("onStartCommand: ${intent?.action}, ${intent?.`package`}")
+         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+             // HACK: this is not supposed to be here. I definitely screwed up. but Why?
+@@ -206,7 +220,8 @@ class MusicService : HeadlessJsMediaService() {
              handleAudioFocus = playerOptions?.getBoolean(AUTO_HANDLE_INTERRUPTIONS) ?: true,
              interceptPlayerActionsTriggeredExternally = true,
              skipSilence = playerOptions?.getBoolean(SKIP_SILENCE) ?: false,
@@ -217,7 +254,7 @@ index b495b5a..97b5520 100644
          )
          player = QueuedAudioPlayer(this@MusicService, options)
          fakePlayer.release()
-@@ -307,10 +319,7 @@ class MusicService : HeadlessJsMediaService() {
+@@ -307,10 +322,7 @@ class MusicService : HeadlessJsMediaService() {
  
          if (mediaSession.mediaNotificationControllerInfo != null) {
              // https://github.com/androidx/media/blob/c35a9d62baec57118ea898e271ac66819399649b/demos/session_service/src/main/java/androidx/media3/demo/session/DemoMediaLibrarySessionCallback.kt#L107
@@ -229,7 +266,17 @@ index b495b5a..97b5520 100644
              mediaSession.setAvailableCommands(
                  mediaSession.mediaNotificationControllerInfo!!,
                  sessionCommandsBuilder.build(),
-@@ -385,19 +394,162 @@ class MusicService : HeadlessJsMediaService() {
+@@ -362,7 +374,9 @@ class MusicService : HeadlessJsMediaService() {
+ 
+     @MainThread
+     fun load(track: Track) {
++        cancelFade()
+         player.load(track.toAudioItem())
++        player.fadeLevel = 1f
+     }
+ 
+     @MainThread
+@@ -385,19 +399,172 @@ class MusicService : HeadlessJsMediaService() {
          player.clear()
      }
  
@@ -343,6 +390,16 @@ index b495b5a..97b5520 100644
 +        }
 +    }
 +
++    /** Yeniden başlatılan servisin sürdüreceği bir şey yoksa boş bildirimiyle birlikte kapanır. */
++    @MainThread
++    fun stopIfIdle() {
++        if (::player.isInitialized) return
++        ResonanceControl.holdCpu(this, 0)
++        mediaSession.release()
++        stopForeground(STOP_FOREGROUND_REMOVE)
++        stopSelf()
++    }
++
 +    /** Çalan parçanın kazancı (yalnız kullanıcı eşitleme ayarını değiştirince). */
 +    @MainThread
 +    fun setCurrentGain(trackId: String, gain: Float) {
@@ -394,7 +451,7 @@ index b495b5a..97b5520 100644
      }
  
      @MainThread
-@@ -538,6 +690,14 @@ class MusicService : HeadlessJsMediaService() {
+@@ -538,6 +705,14 @@ class MusicService : HeadlessJsMediaService() {
  
          scope.launch {
              event.audioItemTransition.collect {
@@ -409,7 +466,7 @@ index b495b5a..97b5520 100644
                  if (it !is AudioItemTransitionReason.REPEAT) {
                      emitPlaybackTrackChangedEvents(
                          player.previousIndex,
-@@ -792,6 +952,10 @@ class MusicService : HeadlessJsMediaService() {
+@@ -792,6 +967,10 @@ class MusicService : HeadlessJsMediaService() {
  
      @MainThread
      override fun onDestroy() {
@@ -420,7 +477,7 @@ index b495b5a..97b5520 100644
          if (::player.isInitialized) {
              Timber.d("Releasing media session and destroying player")
              mediaSession.release()
-@@ -911,7 +1075,7 @@ class MusicService : HeadlessJsMediaService() {
+@@ -911,7 +1090,7 @@ class MusicService : HeadlessJsMediaService() {
                  isAutoCompanionController
              ) {
                  MediaSession.ConnectionResult.AcceptedResultBuilder(session)
@@ -429,7 +486,7 @@ index b495b5a..97b5520 100644
                      .setAvailableSessionCommands(
                          sessionCommands
                              ?: MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
-@@ -933,13 +1097,18 @@ class MusicService : HeadlessJsMediaService() {
+@@ -933,13 +1112,18 @@ class MusicService : HeadlessJsMediaService() {
          ): ListenableFuture<SessionResult> {
              player.forwardingPlayer.let {
                  when (command.customAction) {
@@ -449,12 +506,13 @@ index b495b5a..97b5520 100644
          }
  
  
-@@ -996,6 +1165,15 @@ class MusicService : HeadlessJsMediaService() {
+@@ -996,6 +1180,16 @@ class MusicService : HeadlessJsMediaService() {
  
          const val TASK_KEY = "TrackPlayer"
  
 +        // Resonance
 +        const val SLEEP_FINISHED_EVENT = "resonance-sleep-finished"
++        private const val RESTART_HOLD_MS = 60_000L
 +        private const val FADE_MS = 180f
 +        private const val FADE_STEP_MS = 15L
 +        /** Bundan önceki konum "baştan başlıyor" sayılır; geçiş yapılmaz. */
@@ -467,10 +525,10 @@ index b495b5a..97b5520 100644
          const val PLAY_BUFFER_KEY = "playBuffer"
 diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/ResonanceControl.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/ResonanceControl.kt
 new file mode 100644
-index 0000000..63ae15d
+index 0000000..bb2b573
 --- /dev/null
 +++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/ResonanceControl.kt
-@@ -0,0 +1,72 @@
+@@ -0,0 +1,74 @@
 +package com.doublesymmetry.trackplayer.service
 +
 +import android.content.Context
@@ -514,6 +572,8 @@ index 0000000..63ae15d
 +
 +    fun setCurrentGain(trackId: String, gain: Float): Boolean =
 +        withService { it.setCurrentGain(trackId, gain) }
++
++    fun stopIfIdle(): Boolean = withService { it.stopIfIdle() }
 +
 +    /**
 +     * Uygulama arka plandayken React Native, etkin bir "headless" görev yoksa JS

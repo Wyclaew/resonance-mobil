@@ -69,6 +69,11 @@ export async function inspectBackup(db: RawDb, latestVersion: number): Promise<B
   }
 }
 
+export interface Membership {
+  playlist_id: string;
+  track_id: string;
+}
+
 /**
  * "Geri yüklenen kazansın": yedekteki kayıtlara `now` damgası vurur.
  *
@@ -77,23 +82,35 @@ export async function inspectBackup(db: RawDb, latestVersion: number): Promise<B
  * hemen yeniden silinirdi.
  *
  * Liste üyeliğinde damga yetmez: motorun silme koruması (`engine.ts` keepRemoval) yalnız
- * `added_at`i silmeden sonra olan satırı yeniden ekleme sayar → canlı üyeliklerin eklenme
- * zamanı da ilerler, kendi aralarındaki sıra korunur.
+ * `added_at`i silmeden sonra olan satırı yeniden ekleme sayar. Bu yüzden `removed` (bugün
+ * listeden çıkarılmış duran üyelikler) yeniden eklenmiş sayılır, sıraları korunur.
+ * ⛔ Hepsinin tarihi ilerletilmez: üyelik yaşı zevk hesabına ve "eklenme" sıralamasına giriyor.
  *
  * ⚠️ Yedekten SONRA eklenenler buluttan yine gelir (birleşir, silinmez).
  * Dokunulmayanlar: `tracks` (0 damgası yer tutucu demek), `play_history` ve
  * `recommendation_history` (silme kaydı yok, zaten birleşir), cihaz durumu.
  */
-export async function stampRestoredWins(db: RawDb, now: number, settingKeys: Iterable<string>): Promise<void> {
+export async function stampRestoredWins(
+  db: RawDb,
+  now: number,
+  isSynced: (key: string) => boolean,
+  removed: Membership[]
+): Promise<void> {
   const at = Math.trunc(now);
-  const keys = [...settingKeys].map((k) => `'${k.replace(/'/g, "''")}'`).join(", ");
+  // Anahtarı veriyle uzayan ayarlar da var ("bu listede önerme" gibi) → sabit liste yetmez.
+  const row = await db.getFirstAsync<{ keys: string }>("SELECT json_group_array(key) AS keys FROM settings");
+  const keys = (JSON.parse(row?.keys ?? "[]") as string[]).filter(isSynced).map((k) => `'${k.replace(/'/g, "''")}'`).join(", ");
+  const gone = `'${JSON.stringify(removed.map((m) => [m.playlist_id, m.track_id])).replace(/'/g, "''")}'`;
   await db.execAsync(`
     BEGIN IMMEDIATE;
     UPDATE playlists SET updated_at = ${at};
     UPDATE playlist_tracks SET updated_at = ${at};
     UPDATE playlist_tracks SET added_at = ${at} + o.n
       FROM (SELECT rowid AS r, ROW_NUMBER() OVER (ORDER BY added_at, rowid) AS n
-              FROM playlist_tracks WHERE deleted = 0) AS o
+              FROM playlist_tracks
+             WHERE deleted = 0
+               AND (playlist_id, track_id) IN
+                   (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(${gone}))) AS o
      WHERE playlist_tracks.rowid = o.r;
     UPDATE votes SET updated_at = ${at};
     UPDATE blocked_artists SET updated_at = ${at};

@@ -12,11 +12,11 @@ import * as SQLite from "expo-sqlite";
 import { LATEST_VERSION, MIGRATIONS } from "../db/migrations";
 import { importBackup, type ImportResult } from "./backup";
 import { dbDir, dbFiles, getDb, replaceDb } from "./db";
-import { inspectBackup, runMigrations, stampRestoredWins } from "./dbMigrate";
+import { inspectBackup, runMigrations, stampRestoredWins, type Membership } from "./dbMigrate";
 import { CANDIDATE_NAME, DB_NAME, removeDbFile } from "./dbSwap";
 import { t } from "./i18n.mobile";
-import { getSyncState, startSync, SYNCED_SETTING_KEYS } from "./sync/engine";
-import { needsFirstSync, quietSync } from "./syncControl";
+import { getSyncState, isSyncedSetting, startSync, syncNow } from "./sync/engine";
+import { needsFirstSync, quietSync, waitSyncIdle } from "./syncControl";
 
 /** Masaüstüyle aynı: son 12 yedek. */
 const KEEP = 12;
@@ -109,8 +109,26 @@ export interface RestoreOptions {
   safetyCopy?: boolean;
 }
 
+const PULL_WAIT_MS = 20_000;
+
+/** Bugün listelerden çıkarılmış duran şarkılar; başka cihazdaki silmeler önce çekilir (ağ varsa). */
+async function removedMembers(): Promise<Membership[]> {
+  try {
+    if (getSyncState().status !== "off") {
+      await Promise.race([syncNow("pull"), new Promise((r) => setTimeout(r, PULL_WAIT_MS))]);
+      await waitSyncIdle(PULL_WAIT_MS); // o sırada başka tur sürüyorsa çekme onun ardına eklenir
+    }
+    const db = await getDb();
+    return await db.select<Membership[]>("SELECT playlist_id, track_id FROM playlist_tracks WHERE deleted = 1");
+  } catch (e) {
+    // Bugünkü veritabanı bozuksa bile yedekten dönülebilmeli.
+    console.warn("[backup] silinen şarkılar okunamadı:", e);
+    return [];
+  }
+}
+
 /** Yedeğin kopyasını denetler, güncel şemaya çıkarır ve tek dosya olarak bırakır. */
-async function prepareCandidate(src: File, restoredWins: boolean): Promise<void> {
+async function prepareCandidate(src: File, restoredWins: boolean, removed: Membership[]): Promise<void> {
   removeDbFile(dbFiles, CANDIDATE_NAME);
   src.copySync(new File(dbDir(), CANDIDATE_NAME));
   let raw: SQLite.SQLiteDatabase | null = null;
@@ -119,7 +137,7 @@ async function prepareCandidate(src: File, restoredWins: boolean): Promise<void>
     const problem = await inspectBackup(raw, LATEST_VERSION);
     if (problem) throw new Error(t(problem === "newer" ? "m.restore.newer" : "m.restore.damaged"));
     await runMigrations(raw, MIGRATIONS);
-    if (restoredWins) await stampRestoredWins(raw, Date.now(), SYNCED_SETTING_KEYS);
+    if (restoredWins) await stampRestoredWins(raw, Date.now(), isSyncedSetting, removed);
     // Tek dosya: WAL/SHM eşlikçisi kalmadan yer değiştirsin.
     await raw.execAsync("PRAGMA journal_mode = DELETE");
   } catch (e) {
@@ -150,7 +168,8 @@ export async function restoreBackup(name: string, opts: RestoreOptions = {}): Pr
     // Değişimden ÖNCE sor: yanıt bugünkü veritabanındaki su terazisine bakıyor.
     resumeSync = getSyncState().status !== "off" && !(await needsFirstSync());
     // Önce kopya: `backupDb` en eski yedeği siler, o da geri yüklenen olabilir.
-    await prepareCandidate(src, opts.restoredWins ?? false);
+    const wins = opts.restoredWins ?? false;
+    await prepareCandidate(src, wins, wins ? await removedMembers() : []);
     if (opts.safetyCopy ?? true) await backupDb();
     await quietSync();
     await replaceDb();
