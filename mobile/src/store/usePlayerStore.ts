@@ -594,6 +594,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         useYouTube: s.recYouTube,
         useLibrary: s.recLibrary,
         halfLifeDays: s.karmaHalfLifeDays,
+        record: playlistId !== DISCOVERY_ID, // Keşfet'te ancak kuyruğa girince yazılır
       });
       if (mine !== epoch) return;
       playAfter = playWhenRefilled !== null;
@@ -609,6 +610,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       rememberRecs(recs);
       const cur = get();
       if (!cur.radioActive || cur.radioPlaylistId !== playlistId) return;
+      if (playlistId === DISCOVERY_ID) void recordRecommended(recs);
       const items = spreadByArtist(recs).map((r) => toRecItem(r, playlistId));
       set({ queue: [...cur.queue, ...items] });
       if (playAfter && !stillAsked()) prepareNext();
