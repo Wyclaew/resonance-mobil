@@ -32,6 +32,10 @@ senkron oturumu kapalı. Gerçek telefonda denenmeyenler en sonda.
   Yerel kilit tektir: doğrudan `Extractor.holdCpu` çağırma, `lib/cpuHold.ts` nedenleri birleştirir.
 - **Sıradakinin hazırlığı yalnız ağ hatasında yeniden denenir** (`PREPARE_RETRY_MS`). Bozuk parçayı denemek her
   seferinde alternatif araması demektir.
+- **Bekleyen iş bitince durumu yeniden sor.** Öneri beslemesi ve ağ hatası saniyeler sürer; o arada kullanıcı
+  duraklatmış ya da başka şarkı seçmiş olabilir (`startSeq`, `pauseCount`, `stillAsked`).
+- **Wi-Fi'da sıradaki 4 şarkı önden iner** (`PREFETCH_AHEAD`, `useDownloadStore.prefetch`). İlki hemen, ötekiler
+  15 sn sonra. Emülatörde ölçüldü: ağ kesilince ekran kapalıyken 5 şarkı kesintisiz çaldı.
 - **Süreç ölünce servis arayüzsüz yeniden doğar** (START_STICKY, boş niyet). Açılışın arayüzden bağımsız kısmı bu
   yüzden `lib/boot.ts`'te; `_layout.tsx`'e ses ya da veri açılışı ekleme. `audio/recover.ts` son 5 dakikada
   çalıyorsa sürdürür, değilse servisi kapatır.
@@ -70,6 +74,8 @@ senkron oturumu kapalı. Gerçek telefonda denenmeyenler en sonda.
 - **Söz köprüsü ağ hatasında fırlatmalı.** Boş dönerse ortak `lyrics.ts` "söz yok" diye 30 gün saklar.
 
 ## Arayüz
+- **Hermes'te düzenli ifade pahalı.** 66 bin `artistKey` çağrısı 0,5-2,3 sn donma demek (ölçüldü). Uzun döngüde ad
+  kimliği hesaplayacaksan sonucu sakla ya da ortak çekirdektekini kullan.
 - **Uzun listede satır yüksekliği sabit** (`listLayout.ts`): `TrackRow`'a satır eklenirse yükseklik hesabı da
   değişmeli, yoksa hızlı kaydırma ve "çalana git" yanlış yere gider.
 - Medya bildirimindeki kartı sistem çizer. Oy sonucu yalnız dolu başparmak ve sanatçı satırındaki kısa

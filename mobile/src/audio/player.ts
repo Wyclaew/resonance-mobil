@@ -319,6 +319,16 @@ export async function prepareUpcoming(next: { item: QueueItem; index: number } |
       prepared = { ...prepared, index: next.index };
       return true;
     }
+    // ⛔ BUG'DI: sıra değişince eski hazırlık, yenisinin adresi gelene dek kuyrukta duruyordu;
+    // adres alınamazsa şarkı bitince sıradan çıkarılmış parça çalıyordu.
+    if (prepared) {
+      await withQueue(async () => {
+        if (stale()) return;
+        prepared = null;
+        await TrackPlayer.removeUpcomingTracks();
+      });
+      if (stale()) return true;
+    }
     const gainReady = startGain(next.item);
     const { url, local } = await withTimeout(sourceFor(next.item), 20_000, "sıradaki adres");
     if (stale()) return true;

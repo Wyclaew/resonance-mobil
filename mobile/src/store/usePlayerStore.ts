@@ -2,7 +2,7 @@ import * as Network from "expo-network";
 import TrackPlayer, { State } from "react-native-track-player";
 import { create } from "zustand";
 
-import { setWantPlaying, wantsPlayback } from "../audio/intent";
+import { pauseCount, setWantPlaying, wantsPlayback } from "../audio/intent";
 import * as engine from "../audio/player";
 import { useSleepTimer } from "../audio/sleepTimer";
 import { invalidateUrl, prewarmUrls } from "../audio/urlCache";
@@ -24,6 +24,7 @@ import { whenOnline } from "../lib/whenOnline";
 import { newerResumePosition } from "../lib/resumePos";
 import { onRelinked } from "../lib/relink";
 import { onMetaFilled } from "../lib/repairTracks";
+import { getMobileSettings } from "../lib/mobileSettings";
 import {
   recordRecommended,
   shuffleArray,
@@ -142,8 +143,11 @@ const recommendedThisSession = new Set<string>();
 const recommendedCoresThisSession = new Set<string>();
 
 let refilling = false;
-/** Kuyruk biterken besleme zaten sürüyordu → biter bitmez çalmaya devam et. */
-let playWhenRefilled = false;
+/** Her yüklemede artar: geç dönen hata işleyicisi yeni seçimi bozmasın. */
+let startSeq = 0;
+/** Besleme bitince çalmaya devam isteği, istendiği andaki durumla. */
+let playWhenRefilled: { pauses: number; seq: number } | null = null;
+const askToPlay = () => ({ pauses: pauseCount(), seq: startSeq });
 /** Kapanıştan geri gelen, henüz motora yüklenmemiş öğe: konumu `pendingStartMs`'te. */
 let restoredUid: string | null = null;
 /** Çıkışı yazılmış ama hâlâ ekranda duran öğe (öneri bekleniyor): ikinci basış yeniden yazmasın. */
@@ -352,7 +356,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       void engine.prepareUpcoming(null);
       return;
     }
-    const item = st.queue[plan.index];
+    // `planNext` başa sararken kuyruğu yeniden karıştırabilir → güncel kuyruktan oku.
+    const item = get().queue[plan.index];
     if (!item || item.uid === st.current.uid) return void engine.prepareUpcoming(null);
     void engine.prepareUpcoming({ item, index: plan.index }).then((ok) => {
       if (ok) return;
@@ -379,6 +384,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     const item = get().queue[index];
     if (!item) return;
     loadingSince = Date.now();
+    const mine = ++startSeq;
+    const pausesBefore = pauseCount();
     // Bekçi (keepAlive) "kullanıcı çalmak istiyor"u bilsin — yükleme takılırsa kurtarır.
     if (opts.autoplay !== false) {
       setWantPlaying(true);
@@ -416,8 +423,18 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         (await withDeadline(Network.getNetworkStateAsync(), 2500)
           .then((n) => !n || !n.isConnected || n.isInternetReachable === false || /unknownhost|resolve host/i.test(errorText(e)))
           .catch(() => true));
-      if (netErr && !(await cachedPath(item.id))) {
-        const k = await nextReadyOffline(get().queue, get().index);
+      const cached = netErr && !!(await cachedPath(item.id));
+      const k = netErr && !cached ? await nextReadyOffline(get().queue, get().index) : null;
+      // ⛔ BUG'DI: ağ durumu sorulurken seçilen yeni şarkı susturuluyor ya da atlanıyordu;
+      // o arada basılan duraklat da yok sayılıyordu.
+      if (mine !== startSeq || get().current?.uid !== item.uid) return;
+      if (pauseCount() !== pausesBefore) {
+        void engine.silenceStale();
+        releaseCpu("load");
+        set({ loading: false, error: offline ? t("m.player.offline") : errorText(e), pendingStartMs: opts.startMs ?? 0 });
+        return;
+      }
+      if (netErr && !cached) {
         if (k !== null) {
           console.log(`[player] ağ sorunu — hazır parçaya geçiliyor: ${get().queue[k].title}`);
           useToastStore.getState().show(t("m.player.offlineJump"), "info");
@@ -478,6 +495,20 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
   }
 
   /**
+   * Beslemeyi bekleyen "çalmaya devam" isteği hâlâ geçerli mi? O arada kullanıcı duraklattıysa
+   * müzik kendiliğinden başlamaz, başka şarkı seçtiyse o şarkı atlanmaz.
+   */
+  function stillAsked(): boolean {
+    const asked = playWhenRefilled;
+    if (!asked) return false;
+    if (asked.seq !== startSeq) return false;
+    if (asked.pauses === pauseCount()) return true;
+    releaseCpu("load");
+    set({ loading: false });
+    return false;
+  }
+
+  /**
    * Liste bittiğinde/araya öneri eklemek için radyoyu besler.
    * `playAfter`: kuyruk BİTTİĞİ için çağrıldıysa, besledikten sonra ilk yeni
    * öneriye geç (müzik durmasın).
@@ -486,7 +517,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     if (refilling) {
       // ⛔ BUG'DI: arka plan beslemesi sürerken biten kuyruk burada sessizce duruyordu.
       if (playAfter) {
-        playWhenRefilled = true;
+        playWhenRefilled = askToPlay();
         set({ loading: true });
         holdCpu("load", LOAD_HOLD_MS);
       }
@@ -502,6 +533,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     }
     refilling = true;
     if (playAfter) {
+      playWhenRefilled = askToPlay();
       set({ loading: true });
       holdCpu("load", LOAD_HOLD_MS);
     }
@@ -522,9 +554,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         useLibrary: s.recLibrary,
         halfLifeDays: s.karmaHalfLifeDays,
       });
-      playAfter ||= playWhenRefilled;
+      playAfter = playWhenRefilled !== null;
       if (!recs.length) {
-        if (playAfter) {
+        if (playAfter && stillAsked()) {
           setWantPlaying(false);
           releaseCpu("load");
           set({ loading: false });
@@ -537,7 +569,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       if (!cur.radioActive || cur.radioPlaylistId !== playlistId) return;
       const items = spreadByArtist(recs).map((r) => toRecItem(r, playlistId));
       set({ queue: [...cur.queue, ...items] });
-      if (playAfter) {
+      if (playAfter && !stillAsked()) prepareNext();
+      else if (playAfter) {
         const nextIdx = get().index + 1;
         if (nextIdx < get().queue.length) await startAt(nextIdx);
       } else {
@@ -545,12 +578,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       }
     } catch (e) {
       console.warn("[radyo] beslenemedi:", errorText(e));
-      if (playAfter || playWhenRefilled) {
+      if (playWhenRefilled !== null) {
+        if (!stillAsked()) return;
         set({ loading: false });
         // ⛔ BUG'DI: kuyruk biterken besleme ağ yüzünden başarısız olunca çalma
         // DURUYORDU (Keşfet "sonsuz" olmasına rağmen). Önce hazır (indirilmiş/
         // önbellekteki) bir parçayla sür, yoksa bağlantı gelince yeniden besle.
         const k = await nextReadyOffline(get().queue, get().index);
+        if (!stillAsked()) return;
         if (k !== null && k !== get().index) {
           console.log("[radyo] besleme yok — hazır parçayla devam");
           void startAt(k);
@@ -563,7 +598,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       }
     } finally {
       refilling = false;
-      playWhenRefilled = false;
+      playWhenRefilled = null;
     }
   }
 
@@ -1332,22 +1367,40 @@ export async function prewarmDiscovery(): Promise<void> {
   }
 }
 
+/** Bağlantısız kalınca müziğin sürmesi için önden hazır tutulan şarkı sayısı (~15 dakika). */
+const PREFETCH_AHEAD = 4;
+/** Hızlı hızlı geçerken boşa indirme: ötekiler çalan şarkı bu kadar dinlenince iner. */
+const PREFETCH_SETTLE_MS = 15_000;
+let aheadTimer: ReturnType<typeof setTimeout> | null = null;
+
 /**
- * ⭐ SIRADAKİNİ ÖNDEN İNDİR — yalnız Wi-Fi'da, yalnız bir parça.
- * Spekülatif indirme kullanıcının istemediği veriyi harcar → mobil veride
- * ASLA, ve dosya `permanent:false` ile LRU'ya açık kalır.
+ * ⭐ SIRADAKİLERİ ÖNDEN İNDİR — yalnız Wi-Fi'da (indirme sırası denetler).
+ * Kullanıcının istemediği veri mobil bağlantıda ASLA harcanmaz; dosyalar `permanent:false`
+ * ile budamaya açık kalır. Sıradaki hemen, sonraki üçü çalan şarkıda durulunca iner.
  */
 async function prefetchNext(): Promise<void> {
+  if (aheadTimer) clearTimeout(aheadTimer);
+  aheadTimer = null;
+  const { queue, index } = usePlayerStore.getState();
+  const next = queue[index + 1];
+  // Kazancı önden ölç: geçişte seviye sıçramasın (yalnız meta veri).
+  if (next && next.source !== "local") void premeasure(next.id, next.sourceId);
+  if (!useSettingsStore.getState().prefetchEnabled) return;
+  if (!getMobileSettings().dataSaver) {
+    aheadTimer = setTimeout(() => void prefetchAhead(PREFETCH_AHEAD), PREFETCH_SETTLE_MS);
+  }
+  await prefetchAhead(1);
+}
+
+async function prefetchAhead(count: number): Promise<void> {
   try {
     const { queue, index } = usePlayerStore.getState();
-    const next = queue[index + 1];
-    if (!next || next.source === "local") return;
-    // Kazancı önden ölç: geçişte seviye sıçramasın (yalnız meta veri).
-    void premeasure(next.id, next.sourceId);
-    if (!useSettingsStore.getState().prefetchEnabled) return;
-    if (await cachedPath(next.id)) return;
-    await useDownloadStore.getState().enqueue(next, { permanent: false, speculative: true });
+    const due: QueueItem[] = [];
+    for (const item of queue.slice(index + 1, index + 1 + count)) {
+      if (item.source !== "local" && !(await cachedPath(item.id))) due.push(item);
+    }
+    useDownloadStore.getState().prefetch(due);
   } catch (e) {
-    console.warn("[prefetch] sıradaki hazırlanamadı:", e);
+    console.warn("[prefetch] sıradakiler hazırlanamadı:", errorText(e));
   }
 }

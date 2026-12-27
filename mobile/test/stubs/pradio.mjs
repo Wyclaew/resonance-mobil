@@ -1,1 +1,1 @@
-export const recommendInPlayer = async () => globalThis.__recs ?? [];
+export const recommendInPlayer = async () => { await globalThis.__recGate; return globalThis.__recs ?? []; };

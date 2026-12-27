@@ -78,7 +78,8 @@ function TrackRowBase({
     useTrackSheet.getState().open(track, typeof sheet === "function" ? sheet(track) : (sheet ?? {}));
   };
   const onPress = onPressTrack ? () => onPressTrack(track) : onPressProp;
-  const running = job?.status === "running" || job?.status === "queued";
+  // Kullanıcının istemediği önden indirme satırda görünmez.
+  const running = !job?.speculative && (job?.status === "running" || job?.status === "queued");
 
   return (
     <Pressable

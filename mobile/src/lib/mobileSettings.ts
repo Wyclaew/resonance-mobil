@@ -7,6 +7,7 @@ import * as Network from "expo-network";
 import { create } from "zustand";
 
 import { loadSettings, setSetting } from "./settings";
+import { useConnection } from "../store/useConnection";
 
 const KEY_WIFI_ONLY = "mobile.wifiOnly";
 const KEY_DATA_SAVER = "mobile.dataSaver";
@@ -52,13 +53,13 @@ export async function loadMobileSettings(): Promise<MobileSettings> {
   useMobileSettings.setState(next);
   // ⚠️ BEKLENMEZ: `getNetworkStateAsync` emülatörde 45 sn sürebildi (ölçüldü) ve
   // bu fonksiyon açılış zincirinde — beklenirse zayıf ağda uygulama açılmıyordu.
-  Network.addNetworkStateListener((s) => {
-    cellular = s.type === Network.NetworkStateType.CELLULAR;
-  });
+  const note = (net: Network.NetworkState) => {
+    cellular = net.type === Network.NetworkStateType.CELLULAR;
+    useConnection.setState({ offline: net.isConnected === false });
+  };
+  Network.addNetworkStateListener(note);
   void Network.getNetworkStateAsync()
-    .then((net) => {
-      cellular = net.type === Network.NetworkStateType.CELLULAR;
-    })
+    .then(note)
     .catch(() => {
       // ağ durumu okunamazsa Wi-Fi varsayılır (kalite düşürülmez)
     });

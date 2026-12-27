@@ -26,7 +26,7 @@ export default function Downloads() {
   const limitGb = useSettingsStore((s) => s.cacheLimitGb);
   const downloaded = useDownloadStore((s) => s.downloaded);
   const active = useDownloadStore(
-    (s) => Object.values(s.jobs).filter((j) => j.status === "running" || j.status === "queued").length
+    (s) => Object.values(s.jobs).filter((j) => !j.speculative && (j.status === "running" || j.status === "queued")).length
   );
   const [rows, setRows] = useState<CachedTrack[]>([]);
   const [tab, setTab] = useState<"kept" | "temp">("kept");

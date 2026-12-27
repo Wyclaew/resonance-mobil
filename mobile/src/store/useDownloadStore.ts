@@ -46,6 +46,11 @@ interface DownloadState {
    * `speculative` true ise hata sessizdir: kullanıcı istemedi, rahatsız etme.
    */
   enqueue: (track: Track, opts?: { permanent?: boolean; speculative?: boolean }) => Promise<void>;
+  /**
+   * Sıradaki şarkıların önden indirilecekleri, sırayla. İlki her şeyin önüne geçer (birazdan
+   * çalacak), diğerleri kullanıcının indirmelerinden sonra iner; artık sırada olmayanlar düşer.
+   */
+  prefetch: (tracks: Track[]) => void;
   /** Toplu indirme (listeyi çevrimdışına al) — indirilmişleri atlar. */
   enqueueMany: (tracks: Track[]) => Promise<number>;
   remove: (trackId: string) => Promise<void>;
@@ -294,6 +299,26 @@ export const useDownloadStore = create<DownloadState>((set, get) => {
         jobs: { ...s.jobs, [track.id]: { track, progress: 0, status: "queued", speculative: !!opts.speculative } },
       }));
       pending.push({ track, permanent, speculative: opts.speculative ?? false });
+      void drain();
+    },
+
+    prefetch: (tracks) => {
+      const wanted = new Set(tracks.map((x) => x.id));
+      for (let i = pending.length - 1; i >= 0; i--) {
+        if (!pending[i].speculative) continue;
+        const [{ track }] = pending.splice(i, 1);
+        if (!wanted.has(track.id)) forget(track.id);
+      }
+      tracks.forEach((track, i) => {
+        const job = get().jobs[track.id];
+        // Kullanıcının kendi indirmesi ya da şu an inen: dokunma.
+        if (job && !job.speculative && job.status !== "done" && job.status !== "failed") return;
+        if (active?.item.track.id === track.id) return;
+        set((s) => ({ jobs: { ...s.jobs, [track.id]: { track, progress: 0, status: "queued", speculative: true } } }));
+        const item = { track, permanent: false, speculative: true };
+        if (i === 0) pending.unshift(item);
+        else pending.push(item);
+      });
       void drain();
     },
 

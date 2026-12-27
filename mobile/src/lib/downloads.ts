@@ -302,6 +302,13 @@ export async function cachedPath(trackId: string, touch = false): Promise<string
   return row.file_path;
 }
 
+/** İnternetsiz çalabilecek bütün parçalar: indirilenler ve geçici önbellek. */
+export async function readyIds(): Promise<Set<string>> {
+  const db = await getDb();
+  const rows = await db.select<{ track_id: string }[]>("SELECT track_id FROM cache");
+  return new Set(rows.map((r) => r.track_id));
+}
+
 /** Kullanıcının kalıcı indirdiği parça kimlikleri (arayüzdeki ✓ işareti). */
 export async function downloadedIds(): Promise<string[]> {
   const db = await getDb();

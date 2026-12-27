@@ -1,13 +1,15 @@
 import { router } from "expo-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Alert, FlatList, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAddToPlaylist } from "../src/components/AddToPlaylistSheet";
 import { TrackRow } from "../src/components/TrackRow";
 import { Button, EmptyState, Eyebrow, IconButton } from "../src/components/ui";
+import { readyIds } from "../src/lib/downloads";
 import { useLang, useT } from "../src/lib/i18n.mobile";
 import { reasonText } from "../src/lib/recommender";
+import { useConnection } from "../src/store/useConnection";
 import { DISCOVERY_ID, usePlayerStore } from "../src/store/usePlayerStore";
 import type { QueueItem } from "../src/types";
 
@@ -35,6 +37,18 @@ export default function QueueScreen() {
   const [showPast, setShowPast] = useState(false);
 
   const upcoming = useMemo(() => queue.slice(index + 1), [queue, index]);
+  // İnternet yokken hangi şarkıların çalabileceği görünsün.
+  const offline = useConnection((s) => s.offline);
+  const [ready, setReady] = useState<Set<string> | null>(null);
+  useEffect(() => {
+    if (!offline) return setReady(null);
+    let live = true;
+    readyIds()
+      .then((ids) => live && setReady(ids))
+      .catch((e) => console.warn("[sıra] hazır şarkılar okunamadı:", e));
+    return () => void (live = false);
+  }, [offline, queue]);
+  const playable = (item: QueueItem) => !ready || item.source === "local" || ready.has(item.id);
   const past = useMemo(() => queue.slice(0, Math.max(0, index)), [queue, index]);
   // ⚠️ Geçmiş eskiden liste BAŞLIĞINDA topluca çiziliyordu: uzun Keşfet'te "çalınanları
   // göster" yüzlerce satırı bir kerede kuruyordu. Artık sanallaştırılmış satırlar.
@@ -73,6 +87,9 @@ export default function QueueScreen() {
       ) : null}
       <View className="px-4 pt-4">
         <Eyebrow>{upcoming.length ? t("queue.upcomingCount", { count: upcoming.length }) : t("queue.upcoming")}</Eyebrow>
+        {ready ? (
+          <Text className="text-muted mt-1 text-[12px]">{t("m.queue.offline", { n: upcoming.filter(playable).length })}</Text>
+        ) : null}
       </View>
     </View>
   );
@@ -81,6 +98,7 @@ export default function QueueScreen() {
   const upcomingRow = (item: QueueItem, at: number) => (
     <TrackRow
       track={item}
+      dim={!playable(item)}
       note={item.isProbe ? `◆ ${t("discover.probe")}` : item.recReason ? `${t("queue.pickBadge")} · ${reasonText(item.recReason, lang)}` : undefined}
       sheet={editing ? false : { queueUid: item.uid }}
       onPress={() => void usePlayerStore.getState().jumpTo(at)}

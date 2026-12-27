@@ -99,3 +99,12 @@ test("uyanık kilidi: kısa istek uzun olanı kısaltmaz, hepsi bitince bırakı
   releaseCpu("download");
   assert.equal(extractor.holds.at(-1), 0);
 });
+
+test("sıradaki değişince eskisi hemen çıkar; yenisi hazırlanamasa bile çalmaz", async () => {
+  await engine.startItem(item("h1"));
+  await engine.prepareUpcoming({ item: item("h2"), index: 1 });
+  extractor.impl.resolve = async () => { throw new Error("UnknownHostException: resolve host"); };
+  await engine.prepareUpcoming({ item: item("h3"), index: 1 });
+  assert.deepEqual(ids(), ["h1"]);
+  assert.equal(engine.preparedNext(), null);
+});

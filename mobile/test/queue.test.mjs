@@ -6,6 +6,7 @@ import { plays } from "./stubs/history.mjs";
 import { tp } from "./stubs/track-player.mjs";
 import { DISCOVERY_ID, onAdvancedTo, usePlayerStore as S } from "../src/store/usePlayerStore.ts";
 import { setWantPlaying } from "../src/audio/intent.ts";
+import { useSettingsStore } from "../src/store/useSettingsStore.ts";
 import { decideNext } from "../src/store/queueLogic.ts";
 
 const tracks = (n) =>
@@ -14,6 +15,7 @@ const tracks = (n) =>
   }));
 
 beforeEach(() => {
+  useSettingsStore.setState({ prefetchEnabled: false }); // gerçek zamanlayıcısı taklit saatle karışmasın
   eng.started.length = 0;
   plays.length = 0;
   Object.assign(eng, { fail: null, loaded: null, onAdopt: null, errorText: null, silenced: false });
@@ -223,4 +225,89 @@ test("çevrimdışıyken uzun listede ilerideki indirilmiş şarkı bulunur", as
   Object.assign(eng, { fail: (i) => i.id !== "t30", errorText: "UnknownHostException: resolve host" });
   await S.getState().playNow(list[0], list);
   assert.equal(S.getState().current.id, "t30");
+});
+
+/** Elle açılan kapı: araya kullanıcı eylemi sokmak için. */
+const gate = (ctx, name) => {
+  let open;
+  globalThis[name] = new Promise((r) => (open = r));
+  ctx.after(() => delete globalThis[name]);
+  return open;
+};
+const settle = () => new Promise((r) => setTimeout(r, 20));
+
+test("kuyruk sonunda öneri beklerken duraklatılırsa müzik kendiliğinden başlamaz", async (ctx) => {
+  const open = gate(ctx, "__recGate");
+  globalThis.__recs = tracks(8).slice(5).map((t) => ({ ...t, seedArtist: "K", reason: "r" }));
+  ctx.after(() => delete globalThis.__recs);
+  const list = tracks(1);
+  await S.getState().playNow(list[0], list);
+  const ended = S.getState().next("ended");
+  await settle();
+  setWantPlaying(false);
+  const before = eng.started.length;
+  open();
+  await ended;
+  await settle();
+  assert.equal(eng.started.length, before);
+  assert.equal(S.getState().loading, false);
+  assert.ok(S.getState().queue.length > 1, "öneriler yine de kuyruğa girer");
+});
+
+test("eski şarkının ağ hatası, sonra seçilen şarkıyı bozmaz", async (ctx) => {
+  const list = tracks(4);
+  await S.getState().playNow(list[0], list);
+  const open = gate(ctx, "__netGate");
+  Object.assign(eng, { fail: (i) => i.id === "t1", errorText: "UnknownHostException: resolve host" });
+  const failing = S.getState().next();
+  await settle();
+  eng.silenced = false;
+  await S.getState().jumpTo(3);
+  open();
+  await failing;
+  assert.equal(S.getState().current.id, "t3");
+  assert.equal(eng.loaded, S.getState().current.uid);
+  assert.equal(eng.silenced, false);
+});
+
+test("karışık liste başa sararken hazırlanan şarkı yeni sıranın ikincisidir", async () => {
+  const list = tracks(12);
+  await S.getState().playNow(list[0], list);
+  S.setState({ shuffleMode: "shuffle", repeat: "all" });
+  await S.getState().jumpTo(11);
+  const { queue, index } = S.getState();
+  assert.equal(eng.prepared.id, queue[index + 1].id);
+});
+
+test("öneri beklerken kuyruktan şarkı seçilirse besleme bitince atlanmaz", async (ctx) => {
+  const open = gate(ctx, "__recGate");
+  globalThis.__recs = tracks(8).slice(5).map((t) => ({ ...t, seedArtist: "K", reason: "r" }));
+  ctx.after(() => delete globalThis.__recs);
+  const list = tracks(3);
+  await S.getState().playNow(list[2], list);
+  const ended = S.getState().next("ended");
+  await settle();
+  await S.getState().jumpTo(0);
+  open();
+  await ended;
+  await settle();
+  assert.equal(S.getState().current.id, "t0");
+  assert.equal(eng.started.at(-1), "t0");
+});
+
+test("önden indirme: sıradaki hemen, sonraki üçü şarkıda durulunca", async (ctx) => {
+  ctx.mock.timers.enable({ apis: ["setTimeout"] });
+  const flush = async () => { for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r)); };
+  const calls = (globalThis.__prefetched = []);
+  useSettingsStore.setState({ prefetchEnabled: true });
+  ctx.after(() => delete globalThis.__prefetched);
+  const list = tracks(10);
+  await S.getState().playNow(list[0], list);
+  await flush();
+  assert.deepEqual(calls.at(-1), ["t1"]);
+  await S.getState().next(); // hızlı geçiş: ilk şarkının beklemesi iptal olur
+  await flush();
+  ctx.mock.timers.tick(15_000);
+  await flush();
+  assert.deepEqual(calls, [["t1"], ["t2"], ["t2", "t3", "t4", "t5"]]);
 });
