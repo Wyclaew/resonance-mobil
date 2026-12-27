@@ -77,10 +77,9 @@ senkron oturumu kapalı. Gerçek telefonda denenmeyenler en sonda.
 - **Söz köprüsü ağ hatasında fırlatmalı.** Boş dönerse ortak `lyrics.ts` "söz yok" diye 30 gün saklar.
 
 ## Arayüz
-- **`uiautomator dump` hızı ve sesi bozar.** Hareketli çubuklar ekrandayken uygulamayı dakikalarca yavaşlattı ve
-  "sonraki" kilitlenmiş gibi göründü; aynı adımlar onsuz sorunsuz geçti. Süre ölçerken yalnız `screencap` kullan.
 - **Hermes'te düzenli ifade pahalı.** 66 bin `artistKey` çağrısı 0,5-2,3 sn donma demek (ölçüldü). Uzun döngüde ad
-  kimliği hesaplayacaksan sonucu sakla ya da ortak çekirdektekini kullan.
+  kimliği hesaplayacaksan sonucu sakla ya da ortak çekirdektekini kullan. Masaüstü `e74ea53` sonrası, radyodan
+  sonra 5 öneri toplam 0,2-0,3 sn duraklatıyor (öncesi aynı emülatörde 4-10 sn).
 - **Uzun listede satır yüksekliği sabit** (`listLayout.ts`): `TrackRow`'a satır eklenirse yükseklik hesabı da
   değişmeli, yoksa hızlı kaydırma ve "çalana git" yanlış yere gider.
 - Medya bildirimindeki kartı sistem çizer. Oy sonucu yalnız dolu başparmak ve sanatçı satırındaki kısa
@@ -91,6 +90,11 @@ senkron oturumu kapalı. Gerçek telefonda denenmeyenler en sonda.
 - `npx patch-package` yamaya `android/build` çıktısını da alabilir (11 bin satır). `check.py` denetler;
   yama yeniden üretilince bu dosyaları çıkar.
 - Sürüm öncesi: `cd mobile && npm run check` (tip, lint, proje kuralları, testler; ~10 sn).
+
+## Açıklanamayan
+- 2026-12-27, emülatör: Keşfet çalarken "sonraki"den sonra JS yaklaşık 1,5 dakika neredeyse ilerlemedi, 45 sn'lik
+  yükleme bekçisi toparladı. Biri birebir, üç tekrarda (15 geçiş) yinelenmedi; bilgisayar o an çok yüklüydü ama neden
+  KANITLANMADI. Telefonda görülürse hata raporundaki "yükleniyor — yeniden deneniyor" satırına bak.
 
 ## Gerçek telefonda DENENMEDİ
 Uyanık görevin pil maliyeti, HyperOS medya kartının görünümü, ağın çalarken kopup gelmesi, hesap ve ilk
