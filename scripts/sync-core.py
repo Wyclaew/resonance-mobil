@@ -29,7 +29,7 @@ FILES = [
     # ⭐ Ortak öğrenme çekirdeği (docs/LEARNING.md). Yeni dosya eklenirse aşağıda da denetlenir.
     *(f"lib/learning/{n}.ts" for n in (
         "identity", "index", "listen", "listTaste", "mood", "order", "rank", "repeat", "signals")),
-    "lib/recBlocks.ts",
+    "lib/recBlocks.ts", "lib/skipStreak.ts",
     # Liste zevki ve liste radyosu: iki cihaz aynı dinlemeden aynı şeyi öğrensin.
     "lib/playlistProfile.ts", "lib/playlistRadio.ts", "lib/styleGate.ts", "lib/features.ts",
     "lib/vote.ts", "lib/lyrics.ts", "lib/loudness.ts",

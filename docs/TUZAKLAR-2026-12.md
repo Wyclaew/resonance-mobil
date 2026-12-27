@@ -34,6 +34,9 @@ senkron oturumu kapalı. Gerçek telefonda denenmeyenler en sonda.
   seferinde alternatif araması demektir.
 - **Bekleyen iş bitince durumu yeniden sor.** Öneri beslemesi ve ağ hatası saniyeler sürer; o arada kullanıcı
   duraklatmış ya da başka şarkı seçmiş olabilir (`startSeq`, `pauseCount`, `stillAsked`).
+- **Sıradakileri baştan kuran her yol kuyruk neslini artırır** (`epoch`). Saniyeler süren öneri, başladığı nesil
+  geçtiyse uygulanmaz; yoksa geç biten Keşfet o arada seçilen şarkıyı eziyordu. `leaveCurrent` ve
+  `replaceUpcoming` bunu yapar; yeni bir yol yazarsan onları kullan.
 - **Wi-Fi'da sıradaki 4 şarkı önden iner** (`PREFETCH_AHEAD`, `useDownloadStore.prefetch`). İlki hemen, ötekiler
   15 sn sonra. Emülatörde ölçüldü: ağ kesilince ekran kapalıyken 5 şarkı kesintisiz çaldı.
 - **Süreç ölünce servis arayüzsüz yeniden doğar** (START_STICKY, boş niyet). Açılışın arayüzden bağımsız kısmı bu
@@ -74,6 +77,8 @@ senkron oturumu kapalı. Gerçek telefonda denenmeyenler en sonda.
 - **Söz köprüsü ağ hatasında fırlatmalı.** Boş dönerse ortak `lyrics.ts` "söz yok" diye 30 gün saklar.
 
 ## Arayüz
+- **`uiautomator dump` hızı ve sesi bozar.** Hareketli çubuklar ekrandayken uygulamayı dakikalarca yavaşlattı ve
+  "sonraki" kilitlenmiş gibi göründü; aynı adımlar onsuz sorunsuz geçti. Süre ölçerken yalnız `screencap` kullan.
 - **Hermes'te düzenli ifade pahalı.** 66 bin `artistKey` çağrısı 0,5-2,3 sn donma demek (ölçüldü). Uzun döngüde ad
   kimliği hesaplayacaksan sonucu sakla ya da ortak çekirdektekini kullan.
 - **Uzun listede satır yüksekliği sabit** (`listLayout.ts`): `TrackRow`'a satır eklenirse yükseklik hesabı da

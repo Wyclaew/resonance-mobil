@@ -120,6 +120,7 @@ const mtr = {
   // Keşfet
   "m.discover.live": "Keşif çalıyor",
   "m.discover.lock": "Tarzı kilitle",
+  "m.discover.lockedOn": "Tarz kilidi: {artist}",
   "m.discover.saved": "Kaldığın keşif",
   "m.discover.savedMeta": "{n} şarkı sırada · {ago}",
   "m.discover.resume": "Keşfe devam et",
@@ -146,7 +147,7 @@ const mtr = {
   "m.player.offlineJump": "Bağlantı yok — sıradaki indirilmiş şarkıya geçildi",
   "m.player.noConnection": "Bağlantı yok",
   "m.search.failed": "Arama başarısız oldu, yeniden dene",
-  "m.discover.offline": "Bağlantı yok — indirilenler karışık çalıyor",
+  "m.discover.offline": "Bağlantı yok — telefondaki şarkılar çalıyor",
   "m.playlist.toTop": "Başa taşı",
   "m.player.weakNetwork": "Bağlantı zayıf — birkaç saniye sonra sıradaki şarkı denenecek",
   "m.track.pending": "Bilgisi alınıyor…",
@@ -420,6 +421,7 @@ const men: Record<MKey, string> = {
 
   "m.discover.live": "Discovery is playing",
   "m.discover.lock": "Lock this style",
+  "m.discover.lockedOn": "Style locked: {artist}",
   "m.discover.saved": "Your paused discovery",
   "m.discover.savedMeta": "{n} songs queued · {ago}",
   "m.discover.resume": "Resume discovery",
@@ -444,7 +446,7 @@ const men: Record<MKey, string> = {
   "m.player.offlineJump": "No connection — skipped to the next downloaded song",
   "m.player.noConnection": "No connection",
   "m.search.failed": "Search failed, try again",
-  "m.discover.offline": "No connection — shuffling your downloads",
+  "m.discover.offline": "No connection — playing songs on this phone",
   "m.playlist.toTop": "Move to top",
   "m.player.weakNetwork": "Weak connection — trying the next song in a few seconds",
   "m.track.pending": "Fetching info…",

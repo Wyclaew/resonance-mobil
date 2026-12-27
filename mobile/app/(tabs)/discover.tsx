@@ -127,9 +127,6 @@ export default function Discover() {
             <Text className="text-text ml-3 flex-1 text-[15px]" style={{ fontFamily: "Inter_600SemiBold" }}>
               {t("discover.filters")}
             </Text>
-            <Text className="text-muted mr-2 text-[12px]" style={{ fontFamily: "JetBrainsMono_400Regular" }}>
-              {draft.length ? t("discover.filtersActive", { count: draft.length }) : t("discover.filtersNone")}
-            </Text>
             <Icon name={filtersOpen ? "chevronUp" : "chevronDown"} size={18} color={c.faint} />
           </Pressable>
           {!filtersOpen && draft.length ? (
@@ -183,7 +180,7 @@ export default function Discover() {
 
       {active && current ? (
         <View className="px-5 pt-6">
-          <Eyebrow>{t("discover.nowPlaying")}</Eyebrow>
+          <Eyebrow>{t("queue.nowPlaying")}</Eyebrow>
           <Card className="mt-2" onPress={() => router.push("/player")}>
             <View className="flex-row items-center p-3.5">
               <Artwork uri={current.thumbnail} size={64} radius={10} />
@@ -227,7 +224,7 @@ export default function Discover() {
           {locked ? (
             <View className="mt-3 flex-row items-center">
               <Icon name="lock" size={13} color={c.accent} />
-              <Text className="text-accent ml-1.5 text-[12px]">{t("discover.lockedOn", { artist: locked })}</Text>
+              <Text className="text-accent ml-1.5 text-[12px]">{t("m.discover.lockedOn", { artist: locked })}</Text>
               <Pressable onPress={() => usePlayerStore.getState().setLockedSeedArtist(null)} hitSlop={8} className="ml-2">
                 <Text className="text-muted text-[12px] underline">{t("discover.unlock")}</Text>
               </Pressable>
@@ -313,7 +310,7 @@ function SavedDiscovery({ session }: { session: DiscoverySession }) {
               {[
                 t("m.discover.savedMeta", { n: upcoming.length, ago: ago(session.savedAt, lang) }),
                 filters,
-                session.lockedSeedArtist ? t("discover.lockedOn", { artist: session.lockedSeedArtist }) : "",
+                session.lockedSeedArtist ? t("m.discover.lockedOn", { artist: session.lockedSeedArtist }) : "",
               ]
                 .filter(Boolean)
                 .join(" · ")}

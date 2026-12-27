@@ -6,6 +6,7 @@ import { cloud, raw } from "./stubs/styles.mjs";
 import { buildPlaylistTaste, getPlaylistStyle } from "../src/lib/playlistProfile.ts";
 import { loadPlaylistStyles, migrateLocalStyles, savePlaylistStyle } from "../src/lib/playlistStyleSync.ts";
 import { listArtistNames } from "../src/lib/artistNames.ts";
+import { offlineMix } from "../src/lib/offlineMix.ts";
 import { loadListPrior, loadRecBlocks } from "../src/lib/recBlocks.ts";
 import { migrateRecBlocks } from "../src/lib/recBlocksMigrate.ts";
 import { useSettingsStore } from "../src/store/useSettingsStore.ts";
@@ -115,4 +116,20 @@ test("öğrenilen sanatçı ekranda okunur adıyla görünür", async () => {
   raw.prepare("INSERT INTO playlist_tracks (playlist_id, track_id, position, added_at) VALUES (?, 't1', 0, 1)").run(id);
   const [key] = (await buildPlaylistTaste(id)).artists.keys();
   assert.equal((await listArtistNames(id)).get(key), "Işık Tonu 1");
+});
+
+test("çevrimdışı karışım: yalnız telefondaki şarkılar, sanatçı başına en çok iki, sevilmeyen yok", async (ctx) => {
+  ctx.after(() => delete globalThis.__cached);
+  const song = (i, artist, vote = 0) => {
+    const t = { id: `mix${i}`, source: "youtube", sourceId: `mix${i}`, title: `Song ${"abcdef"[i].repeat(3)}`, artist, durationMs: 200_000 };
+    raw.prepare("INSERT INTO tracks (id, source, source_id, title, artist, duration_ms, added_at) VALUES (?, 'youtube', ?, ?, ?, 200000, 1)")
+      .run(t.id, t.id, t.title, artist);
+    if (vote) raw.prepare("INSERT INTO votes (track_id, value, created_at, hour, dow) VALUES (?, ?, 1, 0, 0)").run(t.id, vote);
+    return { ...t, bytes: 1, downloaded: 0 };
+  };
+  globalThis.__cached = [song(0, "Alpha"), song(1, "Alpha"), song(2, "Alpha"), song(3, "Beta"), song(4, "Delta", -1)];
+  const mix = await offlineMix(10, 30);
+  assert.equal(mix.filter((t) => t.artist === "Alpha").length, 2);
+  assert.deepEqual([...new Set(mix.map((t) => t.artist))].sort(), ["Alpha", "Beta"]);
+  assert.ok(mix.every((t) => t.reason.key === "rec.offline" && !("bytes" in t)));
 });

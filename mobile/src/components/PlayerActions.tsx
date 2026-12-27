@@ -81,7 +81,7 @@ export function PlayerActions({
           {locked ? (
             <SheetAction
               icon="lockOpen"
-              label={`${t("discover.lockedOn", { artist: locked })} · ${t("discover.unlock")}`}
+              label={`${t("m.discover.lockedOn", { artist: locked })} · ${t("discover.unlock")}`}
               onPress={run(() => usePlayerStore.getState().setLockedSeedArtist(null))}
             />
           ) : null}

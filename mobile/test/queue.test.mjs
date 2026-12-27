@@ -7,6 +7,7 @@ import { tp } from "./stubs/track-player.mjs";
 import { DISCOVERY_ID, onAdvancedTo, usePlayerStore as S } from "../src/store/usePlayerStore.ts";
 import { setWantPlaying } from "../src/audio/intent.ts";
 import { useSettingsStore } from "../src/store/useSettingsStore.ts";
+import { useToastStore } from "../src/store/useToastStore.ts";
 import { decideNext } from "../src/store/queueLogic.ts";
 
 const tracks = (n) =>
@@ -310,4 +311,54 @@ test("önden indirme: sıradaki hemen, sonraki üçü şarkıda durulunca", asyn
   ctx.mock.timers.tick(15_000);
   await flush();
   assert.deepEqual(calls, [["t1"], ["t2"], ["t2", "t3", "t4", "t5"]]);
+});
+
+const recs = (prefix, n = 4) =>
+  tracks(n).map((t, i) => ({ ...t, id: `${prefix}${i}`, sourceId: `${prefix}${i}`, title: `${prefix} ${i}`, seedArtist: prefix, recSource: "youtube" }));
+const ids = () => S.getState().queue.map((i) => i.id);
+async function discover(ctx, prefix = "a") {
+  globalThis.__recs = recs(prefix);
+  ctx.after(() => { delete globalThis.__recs; delete globalThis.__recGate; useToastStore.setState({ toasts: [] }); });
+  await S.getState().startDiscovery({ force: true });
+}
+
+test("Keşfet hazırlanırken seçilen şarkı ezilmez", async (ctx) => {
+  let open;
+  globalThis.__recGate = new Promise((r) => (open = r));
+  const starting = discover(ctx);
+  const list = tracks(3);
+  await S.getState().playNow(list[1], list);
+  open();
+  await starting;
+  assert.equal(S.getState().current.id, "t1");
+  assert.deepEqual(ids(), ["t0", "t1", "t2"]);
+});
+
+test("başka tarz: çalan sürer, sıradakiler değişir, geri alınır", async (ctx) => {
+  await discover(ctx);
+  const old = ids();
+  const playing = S.getState().current.uid;
+  const loads = eng.started.length;
+  globalThis.__recs = recs("b");
+  await S.getState().rerollDiscovery();
+  assert.equal(S.getState().current.uid, playing);
+  assert.equal(eng.started.length, loads);
+  assert.equal(ids()[0], old[0]);
+  assert.ok(ids().slice(1).every((id) => id.startsWith("b")));
+  useToastStore.getState().toasts.at(-1).action.fn();
+  assert.deepEqual(ids(), old);
+});
+
+test("üst üste iki öneri geçilince bir kez başka tarz teklif edilir", async (ctx) => {
+  await discover(ctx);
+  const offers = () => useToastStore.getState().toasts.filter((x) => x.action).length;
+  tp.position = 12;
+  await S.getState().next();
+  assert.equal(offers(), 0);
+  tp.position = 12;
+  await S.getState().next();
+  assert.equal(offers(), 1);
+  tp.position = 12;
+  await S.getState().next();
+  assert.equal(offers(), 1);
 });

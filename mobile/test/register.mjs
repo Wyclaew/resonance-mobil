@@ -24,6 +24,7 @@ const FAKES = {
   },
   engine: { "src/lib/downloads.ts": "downloads.mjs" },
   styles: {
+    "src/lib/downloads.ts": "downloads.mjs",
     "src/lib/db.ts": "styles.mjs",
     "src/lib/sync/client.ts": "styles.mjs",
     "src/lib/sync/engine.ts": "styles.mjs",
