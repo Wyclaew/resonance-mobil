@@ -3,6 +3,7 @@ import { AppState } from "react-native";
 import TrackPlayer, { State } from "react-native-track-player";
 import { create } from "zustand";
 
+import { heardAt, noteHeard } from "../audio/heardAt";
 import { pauseCount, setWantPlaying, wantsPlayback } from "../audio/intent";
 import * as engine from "../audio/player";
 import { reachedEnd } from "../audio/earlyEnd";
@@ -162,14 +163,8 @@ let startSeq = 0;
 /** Besleme bitince çalmaya devam isteği, istendiği andaki durumla. */
 let playWhenRefilled: { pauses: number; seq: number } | null = null;
 const askToPlay = () => ({ pauses: pauseCount(), seq: startSeq });
-/**
- * Bir kısmı dinlenmiş ama şu an motorda olmayan öğe (kapanıştan geri gelen ya da bağlantı
- * bekleyen): dinlenen kısım `pendingStartMs`'tedir.
- * ⛔ BUG'DI: yalnız kapanış sayılıyordu; tünelde kopan şarkı geçilince dinlemesi kayboluyordu.
- */
-let heardUid: string | null = null;
-/** Çalan şarkı filtreli Keşfet'te mi başladı? Çıkıştaki filtre başka olabilir. */
-let playedFiltered = false;
+/** Ortasından başlatılan öğe: burada ses duyulana dek konumu bu telefonun dinlemesi değildir. */
+let carriedUid: string | null = null;
 /** Çıkışı yazılmış ama hâlâ ekranda duran öğe (öneri bekleniyor): ikinci basış yeniden yazmasın. */
 let leftUid: string | null = null;
 let lastPrevAt: number | null = null;
@@ -233,8 +228,18 @@ function toItem(t: QueueSource, playlistId?: string): QueueItem {
   };
 }
 
-function toRecItem(r: Recommendation, playlistId: string): QueueItem {
-  return { ...toItem(r, playlistId), isRecommendation: true };
+/** @param filtered Filtreli Keşfet'in önerisi mi? Çıkışta başka filtre seçili olabilir; işaret şarkıda durur. */
+function toRecItem(r: Recommendation, playlistId: string, filtered = false): QueueItem {
+  return { ...toItem(r, playlistId), isRecommendation: true, filtered };
+}
+
+/** Saklanan ya da devralınan kuyruk: yeni kimlik; eski sürümün kaydında filtre işareti yoktur. */
+function revive(queue: QueueItem[], filters: string[] = []): QueueItem[] {
+  return queue.map((i) => ({
+    ...i,
+    uid: newUid(i.id),
+    filtered: i.isRecommendation ? (i.filtered ?? filters.length > 0) : undefined,
+  }));
 }
 
 /**
@@ -306,12 +311,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     // Haftalık Keşif liste gibi çalınır ama şarkılarını motor seçti → öneridir.
     const isRec = !!cur.isRecommendation || cur.playlistId === WEEKLY_ID;
     const context = listenContext({
-      filteredDiscovery: playedFiltered,
+      filteredDiscovery: !!cur.filtered,
       isolatedList: !!listId && getPlaylistStyle(listId).isolate,
       virtualList: !!cur.playlistId && cur.playlistId !== DISCOVERY_ID,
       isRec,
     });
-    void recordPlay(cur, positionMs, context, listId, { isRec, seedArtist: cur.seedArtist })
+    void recordPlay(cur, positionMs, context, listId, { isRec, seedArtist: cur.seedArtist }, heardAt(cur.uid) ?? undefined)
       .then(async () => {
         // Liste zevki ve oturum modu bu kayıttan türetilir → sıradaki öneri taze hesaplasın.
         if (listId) invalidatePlaylistTaste(listId);
@@ -351,8 +356,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     if (!current) return { positionMs: 0, durationMs: 0 };
     if (engine.loadedItemUid() !== current.uid) {
       // Süreç ölmeden ya da bağlantı kopmadan önce dinlenen kısım çıkışta yazılsın.
-      return { positionMs: current.uid === heardUid ? pendingStartMs : 0, durationMs: current.durationMs };
+      return { positionMs: heardAt(current.uid) === null ? 0 : pendingStartMs, durationMs: current.durationMs };
     }
+    // Devralındı ama ses gelmeden geçildi: konum başka cihazın (ya da önceki kaydın) dinlemesidir.
+    if (current.uid === carriedUid && heardAt(current.uid) === null) return { positionMs: 0, durationMs: current.durationMs };
     const p = await TrackPlayer.getProgress().catch(() => ({ position: 0, duration: 0 }));
     return {
       positionMs: Math.round(p.position * 1000),
@@ -438,6 +445,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       holdCpu("load", LOAD_HOLD_MS);
     }
     leftUid = null;
+    carriedUid = opts.startMs ? item.uid : null;
     // Konum yükleme bitene dek durur: yeniden deneme baştan başlamasın, çubuk 0'a düşmesin.
     set({ index, current: item, loading: true, error: null, pendingStartMs: opts.startMs ?? 0 });
     try {
@@ -619,7 +627,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const cur = get();
       if (!cur.radioActive || cur.radioPlaylistId !== playlistId) return;
       if (playlistId === DISCOVERY_ID) void recordRecommended(recs);
-      const items = spreadByArtist(recs).map((r) => toRecItem(r, playlistId));
+      const filtered = playlistId === DISCOVERY_ID && st.discoveryFilters.length > 0;
+      const items = spreadByArtist(recs).map((r) => toRecItem(r, playlistId, filtered));
       set({ queue: [...cur.queue, ...items] });
       if (playAfter && !stillAsked()) prepareNext();
       else if (playAfter) {
@@ -756,11 +765,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
   }
 
   /** Keşif partisini kuyruk yapıp çalmaya başlar (startDiscovery + reroll ortak). */
-  async function startBatch(recs: Recommendation[]): Promise<void> {
+  async function startBatch(recs: Recommendation[], filtered: boolean): Promise<void> {
     // ⛔ BUG'DI: yeni parti başlatınca çalan şarkının dinlemesi hiç yazılmıyordu.
     await leaveCurrent();
     rememberRecs(recs);
-    const items = spreadByArtist(recs).map((r) => toRecItem(r, DISCOVERY_ID));
+    const items = spreadByArtist(recs).map((r) => toRecItem(r, DISCOVERY_ID, filtered));
     set({
       // Yeni parti eskisinin yerini alır: "kaldığın keşif" artık bu.
       savedDiscovery: saveDiscoverySession(null),
@@ -778,7 +787,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     const recs = await offlineMix(TARGET_QUEUE_AHEAD + 4, useSettingsStore.getState().karmaHalfLifeDays);
     if (started !== epoch) return;
     useToastStore.getState().show(t(recs.length ? "m.discover.offline" : "m.player.noConnection"), "info");
-    if (recs.length) await startBatch(recs);
+    if (recs.length) await startBatch(recs, false); // filtreye bakılmadan kuruldu
   }
 
   recordNaturalEnd = (positionMs, durationMs) => recordOutgoing("ended", positionMs, durationMs);
@@ -827,7 +836,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const saved = get().savedDiscovery ?? loadDiscoverySession();
       if (!saved?.queue.length || inDiscovery(get())) return;
       await leaveCurrent();
-      const queue = saved.queue.map((i) => ({ ...i, uid: newUid(i.id) }));
+      const queue = revive(saved.queue, saved.filters);
       const index = Math.min(Math.max(0, at ?? saved.index), queue.length - 1);
       rememberRecs(queue.filter((i) => i.isRecommendation) as unknown as Recommendation[]);
       discoveryPrewarm = null;
@@ -895,6 +904,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           await startOffline(started);
           return;
         }
+        const filtered = get().discoveryFilters.length > 0;
         let recs = discoveryPrewarm;
         discoveryPrewarm = null;
         recs ??= await fetchDiscovery({
@@ -907,7 +917,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           return;
         }
         void recordRecommended(recs);
-        await startBatch(recs);
+        await startBatch(recs, filtered);
       } catch (e) {
         console.error("[keşfet] başlatılamadı:", e);
         if (e instanceof SourcesUnreachable) await startOffline(started);
@@ -948,7 +958,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         const ahead = before.queue.slice(before.index + 1);
         const styles = seedArtistsOf(recs);
         const mine = replaceUpcoming(
-          [...ahead.filter((i) => i.userQueued), ...spreadByArtist(recs).map((r) => toRecItem(r, DISCOVERY_ID))],
+          [...ahead.filter((i) => i.userQueued), ...spreadByArtist(recs).map((r) => toRecItem(r, DISCOVERY_ID, st.discoveryFilters.length > 0))],
           { discoverySeedArtists: styles, lockedSeedArtist: null }
         );
         toast(
@@ -1012,7 +1022,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         // Öneriler gelirken kuyruk ilerlemiş ya da değişmiş olabilir → güncel hâline ekle.
         const now = get();
         const mine = now.queue.slice(now.index + 1).filter((i) => i.userQueued);
-        replaceUpcoming([...mine, ...spreadByArtist(recs).map((r) => toRecItem(r, playlistId))], {
+        const filtered = !listId && st.discoveryFilters.length > 0;
+        replaceUpcoming([...mine, ...spreadByArtist(recs).map((r) => toRecItem(r, playlistId, filtered))], {
           radioActive: true,
           radioPlaylistId: playlistId,
           ...(listId ? {} : { discoverySeedArtists: [artist] }),
@@ -1235,7 +1246,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const index = Math.min(Math.max(0, remote.queueIndex), remote.queue.length - 1);
       engine.markUnloaded();
       void TrackPlayer.reset().catch(() => {});
-      const queue = remote.queue.map((i) => ({ ...i, uid: newUid(i.id) }));
+      const queue = revive(remote.queue, remote.filters);
       const discovery = remote.mode === "discovery";
       if (discovery) rememberRecs(queue.filter((i) => i.isRecommendation) as unknown as Recommendation[]);
       set({
@@ -1261,7 +1272,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const { current, index } = get();
       if (!current) return;
       invalidateUrl(current.sourceId);
-      heardUid = current.uid;
       await startAt(index, { startMs: positionMs });
     },
 
@@ -1296,6 +1306,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           track?: Track;
           positionMs?: number;
           savedAt?: number;
+          /** `null`: bu telefonda hiç çalmadı (devralınmış). Alan yoksa eski sürümün kaydıdır. */
+          heardAt?: number | null;
           seedArtists?: string[];
           filters?: string[];
           lockedSeedArtist?: string | null;
@@ -1307,11 +1319,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         // Gövdeden sonra yazılan daha yeni konum (yalnız konum değiştiyse gövde yazılmıyor).
         const savedCurrentId = saved.queue?.[saved.queueIndex ?? 0]?.id ?? saved.track?.id;
         const newer = newerResumePosition(savedCurrentId, saved.savedAt ?? 0);
-        if (newer !== null) saved.positionMs = newer;
+        if (newer) Object.assign(saved, { positionMs: newer.positionMs, savedAt: newer.savedAt, heardAt: newer.heardAt });
+        const heardBefore = saved.heardAt === undefined ? saved.savedAt : saved.heardAt;
         const age = saved.savedAt ? `${Math.round((Date.now() - saved.savedAt) / 60_000)} dk önce` : "zamanı bilinmiyor";
         if (saved.mode === "discovery") {
           if (!saved.queue?.length) return;
-          const queue = saved.queue.map((i) => ({ ...i, uid: newUid(i.id) }));
+          const queue = revive(saved.queue, saved.filters);
           const index = Math.min(Math.max(0, saved.queueIndex ?? 0), queue.length - 1);
           rememberRecs(queue.filter((i) => i.isRecommendation) as unknown as Recommendation[]);
           set({
@@ -1327,13 +1340,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
             discoverySeedArtists: saved.seedArtists ?? [],
             discoveryFilters: saved.filters ?? [],
           });
-          heardUid = queue[index].uid;
+          if (heardBefore) noteHeard(queue[index].uid, heardBefore);
           console.log(`[devam] Keşfet geri yüklendi: ${index + 1}/${queue.length} (${age})`);
           return;
         }
         const list = saved.queue?.length ? saved.queue : saved.track ? [{ ...saved.track, uid: "" }] : [];
         if (!list.length) return;
-        const queue = list.map((i) => ({ ...i, uid: newUid(i.id) }));
+        const queue = revive(list);
         const index = Math.min(Math.max(0, saved.queueIndex ?? 0), queue.length - 1);
         const radio = !!saved.radioActive && !!saved.radioPlaylistId;
         set({
@@ -1346,7 +1359,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           shuffleMode: saved.shuffleMode ?? "off",
           repeat: saved.repeat ?? "off",
         });
-        heardUid = queue[index].uid;
+        if (heardBefore) noteHeard(queue[index].uid, heardBefore);
         console.log(`[devam] kuyruk geri yüklendi: ${index + 1}/${queue.length}${radio ? " (akıllı karışık)" : ""} (${age})`);
       } catch (e) {
         console.warn("[devam] kayıtlı durum okunamadı:", e);
@@ -1377,13 +1390,6 @@ export async function onAdvancedTo(uid: string, natural: { positionMs: number; d
   finishStart();
 }
 
-
-// ⛔ BUG'DI: çıkışta o ANKİ filtreye bakılıyordu; filtre seçince bırakılan sıradan Keşfet
-// şarkısı "filtreli" (zevke beşte bir), filtre kaldırınca bırakılan da "filtresiz" yazılıyordu.
-usePlayerStore.subscribe((s, prev) => {
-  if (s.current?.uid === prev.current?.uid) return;
-  playedFiltered = s.radioActive && s.radioPlaylistId === DISCOVERY_ID && s.discoveryFilters.length > 0;
-});
 
 // Yer tutucu parçanın meta verisi geldi → kuyruk, mini oynatıcı ve bildirim adı görsün.
 onMetaFilled((trackId, meta) => {
@@ -1490,7 +1496,11 @@ export async function prewarmDiscovery(): Promise<void> {
   if (prewarming || discoveryPrewarm || !recsAllowed()) return;
   prewarming = true;
   try {
+    const { discoveryFilters: filters, lockedSeedArtist: locked } = usePlayerStore.getState();
     const recs = await fetchDiscovery({ excludeSeedArtists: new Set(), record: false });
+    // ⛔ BUG'DI: hazırlanırken filtre ya da tarz değişince eski türdeki parti saklanıp çalınıyordu.
+    const now = usePlayerStore.getState();
+    if (now.discoveryFilters !== filters || now.lockedSeedArtist !== locked) return;
     if (recs.length) {
       discoveryPrewarm = recs;
       void prewarmUrls(recs.slice(0, 2).map((r) => r.sourceId));

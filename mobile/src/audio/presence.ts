@@ -1,6 +1,7 @@
 import TrackPlayer, { Event, State } from "react-native-track-player";
 import { AppState } from "react-native";
 
+import { heardAt } from "./heardAt";
 import { wantsPlayback } from "./intent";
 import * as engine from "./player";
 import { markPlaying } from "./playingMark";
@@ -136,10 +137,10 @@ async function publish(positionMs: number, force: boolean): Promise<void> {
   const body = resumeBody();
   if (body && (force || body !== lastBody)) {
     lastBody = body;
-    const payload = `${body.slice(0, -1)},"positionMs":${positionMs},"savedAt":${now}}`;
+    const payload = `${body.slice(0, -1)},"positionMs":${positionMs},"savedAt":${now},"heardAt":${heardAt(st.current.uid)}}`;
     void useSettingsStore.getState().update("resumeState", payload);
   } else {
-    saveResumePosition(st.current.id, positionMs);
+    saveResumePosition(st.current.id, positionMs, heardAt(st.current.uid));
   }
   try {
     const playing = (await TrackPlayer.getPlaybackState()).state === State.Playing;

@@ -4,7 +4,8 @@ import test, { beforeEach } from "node:test";
 import { eng } from "./stubs/engine.mjs";
 import { plays } from "./stubs/history.mjs";
 import { tp } from "./stubs/track-player.mjs";
-import { DISCOVERY_ID, onAdvancedTo, usePlayerStore as S } from "../src/store/usePlayerStore.ts";
+import { DISCOVERY_ID, onAdvancedTo, prewarmDiscovery, usePlayerStore as S } from "../src/store/usePlayerStore.ts";
+import { noteHeard } from "../src/audio/heardAt.ts";
 import { setWantPlaying, wantsPlayback } from "../src/audio/intent.ts";
 import { useSettingsStore } from "../src/store/useSettingsStore.ts";
 import { useToastStore } from "../src/store/useToastStore.ts";
@@ -385,6 +386,7 @@ test("bağlantı beklerken geçilen şarkının dinlenen kısmı kaybolmaz", asy
   ctx.mock.timers.enable({ apis: ["setTimeout"] });
   const list = tracks(3);
   await S.getState().playNow(list[0], list);
+  noteHeard(S.getState().current.uid);
   Object.assign(eng, { fail: () => true, errorText: "UnknownHostException: resolve host" });
   await S.getState().reconnect(150_000);
   assert.equal(eng.silenced, true);
@@ -425,7 +427,67 @@ test("başka cihazdan devralmak telefondaki dinlemeyi yazar, Keşfet'i kenara ko
   assert.equal(S.getState().current.id, "t1");
   assert.equal(wantsPlayback(), false);
   assert.equal(eng.started.length, loads);
-  // Öteki cihazda dinlenen kısım burada ikinci kez yazılmaz.
+  // Öteki cihazda dinlenen kısım, oynat'a basılıp ses gelmeden geçilse de burada yazılmaz.
+  tp.position = 60;
+  await S.getState().toggle();
   await S.getState().next();
   assert.equal(plays.length, 1);
+});
+
+/** Uygulama kapandı ve yeniden açıldı: kayıtlı durumdan geri yükler. */
+function reopen(state) {
+  eng.loaded = null;
+  S.setState({ queue: [], current: null, index: -1, discoveryFilters: [] });
+  useSettingsStore.setState({ resumeState: JSON.stringify(state) });
+  S.getState().restore();
+}
+
+test("gece yarıda kalan şarkı, sabah geçilince gecenin saatiyle yazılır", async (ctx) => {
+  ctx.after(() => useSettingsStore.setState({ resumeState: "" }));
+  const night = Date.now() - 9 * 3600_000;
+  const state = { mode: "queue", queue: tracks(3), queueIndex: 0, positionMs: 120_000, savedAt: night + 60_000 };
+  reopen({ ...state, heardAt: night });
+  await S.getState().next();
+  assert.deepEqual(plays.map((p) => [p.id, p.ms, p.heardAt]), [["t0", 120_000, night]]);
+  // Eski sürümün kaydında dinleme saati yok: kayıt saati kullanılır.
+  reopen(state);
+  await S.getState().next();
+  assert.equal(plays[1].heardAt, night + 60_000);
+  // Başka cihazdan devralınıp burada hiç çalmayan şarkı yazılmaz.
+  reopen({ ...state, heardAt: null });
+  await S.getState().next();
+  assert.equal(plays.length, 2);
+});
+
+test("filtre işareti şarkıyla taşınır: başarısız filtre ve yeniden açılış onu değiştirmez", async (ctx) => {
+  ctx.after(() => { S.setState({ discoveryFilters: [] }); useSettingsStore.setState({ resumeState: "" }); });
+  await discover(ctx);
+  globalThis.__recs = [];
+  S.getState().setDiscoveryFilters(["phonk"]);
+  await S.getState().startDiscovery({ force: true }); // sonuç gelmedi: eski sıra sürüyor
+  await S.getState().next();
+  tp.position = 90;
+  await S.getState().next();
+  assert.equal(lastPlay().context, null);
+  const { queue, index, discoveryFilters } = S.getState();
+  const saved = { mode: "discovery", queue, queueIndex: index, filters: discoveryFilters, positionMs: 90_000, savedAt: Date.now() };
+  reopen(saved);
+  await S.getState().next();
+  assert.equal(lastPlay().context, null);
+  // İşareti olmayan eski kayıt: kayıtlı filtreye bakılır.
+  reopen({ ...saved, queue: queue.map(({ filtered: _drop, ...i }) => i) });
+  await S.getState().next();
+  assert.equal(lastPlay().context, "filter");
+});
+
+test("önden hazırlanırken filtre değişirse eski türdeki parti kullanılmaz", async (ctx) => {
+  ctx.after(() => S.setState({ discoveryFilters: [] }));
+  const open = gate(ctx, "__recGate");
+  globalThis.__recs = recs("eski");
+  const warming = prewarmDiscovery();
+  S.getState().setDiscoveryFilters(["phonk"]);
+  open();
+  await warming;
+  await discover(ctx, "yeni");
+  assert.ok(ids().every((id) => id.startsWith("yeni")));
 });

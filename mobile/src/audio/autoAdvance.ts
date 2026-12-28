@@ -4,6 +4,7 @@ import { t } from "../lib/i18n.mobile";
 import { onAdvancedTo, recordEndedPlay, usePlayerStore } from "../store/usePlayerStore";
 import { useToastStore } from "../store/useToastStore";
 import { reachedEnd, shouldResume } from "./earlyEnd";
+import { noteHeard } from "./heardAt";
 import { setWantPlaying, wantsPlayback } from "./intent";
 import * as engine from "./player";
 import { invalidateUrl } from "./urlCache";
@@ -43,7 +44,9 @@ export function installAutoAdvance(): void {
 
   TrackPlayer.addEventListener(Event.PlaybackProgressUpdated, ({ position, duration }) => {
     const uid = engine.loadedItemUid();
-    if (uid) lastProgress = { uid, position, duration };
+    if (!uid) return;
+    lastProgress = { uid, position, duration };
+    noteHeard(uid);
   });
 
   // Boşluksuz geçiş: track-player hazırlanan sıradaki öğeye kendisi geçti.

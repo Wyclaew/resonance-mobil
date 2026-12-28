@@ -78,11 +78,13 @@ senkron oturumu kapalı. Gerçek telefonda denenmeyenler en sonda.
 
 ## Öğrenme girdileri
 - **Dinlemenin etiketi çaldığı ana aittir.** Filtre, liste ve tarz durumu ÇIKIŞTA okunursa yanlış yazılır: filtre
-  seçince bırakılan sıradan Keşfet şarkısı "filtreli" sayılıyordu (zevke 1 yerine 0,2). `playedFiltered` şarkı
-  değişince alınır. Telefonun eski kayıtlarında en çok 27 / 890 satır etkilenmiş olabilir (üst sınır).
-- **Motorda olmayan şarkının da dinlenmiş kısmı olabilir** (kapanıştan dönen, bağlantı bekleyen): `heardUid` +
-  `pendingStartMs`. Kuyruğu değiştiren her yeni yol önce `leaveCurrent()` çağırmalı; "başka cihazdan devam"
+  seçince bırakılan sıradan Keşfet şarkısı "filtreli" sayılıyordu (zevke 1 yerine 0,2). İşaret öneriyle
+  birlikte durur (`QueueItem.filtered`); `false` de yazılır, yoksa yeniden açılışta kayıtlı filtreden tahmin edilir. Telefonun eski kayıtlarında en çok 27 / 890 satır etkilenmiş olabilir (üst sınır).
+- **Motorda olmayan şarkının da dinlenmiş kısmı olabilir** (kapanıştan dönen, bağlantı bekleyen): `pendingStartMs`,
+  ama yalnız bu telefonda çaldıysa (`audio/heardAt.ts`). Devralınan şarkının konumu başka cihazın dinlemesidir. Kuyruğu değiştiren her yeni yol önce `leaveCurrent()` çağırmalı; "başka cihazdan devam"
   çağırmıyordu ve telefondaki dinleme kayboluyordu.
+- **Dinlemenin saati son ilerleme olayıdır, çıkış anı değil.** Gece duraklatılıp sabah geçilen şarkı sabahın
+  dinlemesi ve oturum modu sayılıyordu. Saat `resumeState` / `resumePos` içinde de saklanır.
 - **"Bitti" olayı bitiş kanıtı değildir.** Yeniden bağlanma hakkı tükenince yarıda kalan şarkı tamamlanmış
   yazılıyordu; artık çalma hatası sayılır (yarısı dinlendiyse yazılır, cezası yoktur).
 - **Arayüzsüz doğan servis yalnız `boot.ts`'i koşar.** Kuyruk kararının okuduğu her bellek kopyası (liste tarzı gibi)

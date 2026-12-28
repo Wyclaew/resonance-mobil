@@ -11,15 +11,17 @@ interface ResumePos {
   trackId: string;
   positionMs: number;
   savedAt: number;
+  /** Bu telefonda en son çaldığı an; `null` = burada hiç çalmadı, alan yoksa eski sürüm yazdı. */
+  heardAt?: number | null;
 }
 
 function storage(): Storage | null {
   return (globalThis as { localStorage?: Storage }).localStorage ?? null;
 }
 
-export function saveResumePosition(trackId: string, positionMs: number): void {
+export function saveResumePosition(trackId: string, positionMs: number, heardAt: number | null): void {
   try {
-    const entry: ResumePos = { trackId, positionMs, savedAt: Date.now() };
+    const entry: ResumePos = { trackId, positionMs, savedAt: Date.now(), heardAt };
     storage()?.setItem(KEY, JSON.stringify(entry));
   } catch {
     /* depo yoksa gövdedeki konum kullanılır */
@@ -27,11 +29,11 @@ export function saveResumePosition(trackId: string, positionMs: number): void {
 }
 
 /** Gövdeden daha yeni bir konum varsa onu döner. */
-export function newerResumePosition(trackId: string | undefined, bodySavedAt: number): number | null {
+export function newerResumePosition(trackId: string | undefined, bodySavedAt: number): ResumePos | null {
   if (!trackId) return null;
   try {
     const p = JSON.parse(storage()?.getItem(KEY) ?? "null") as ResumePos | null;
-    return p && p.trackId === trackId && p.savedAt > bodySavedAt ? p.positionMs : null;
+    return p && p.trackId === trackId && p.savedAt > bodySavedAt ? p : null;
   } catch {
     return null;
   }
