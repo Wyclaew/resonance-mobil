@@ -87,6 +87,10 @@ senkron oturumu kapalı. Gerçek telefonda denenmeyenler en sonda.
   yazılıyordu; artık çalma hatası sayılır (yarısı dinlendiyse yazılır, cezası yoktur).
 - **Arayüzsüz doğan servis yalnız `boot.ts`'i koşar.** Kuyruk kararının okuduğu her bellek kopyası (liste tarzı gibi)
   orada yüklenmeli, `startup.ts`'te değil.
+- **`sortAhead` telefonda bilerek kullanılmıyor** (masaüstü `74bd3ca`: bekleyen önerileri yeniden dizme). Masaüstünün
+  benzetimi telefonun 10 şarkılık kuyruğuyla koşuldu (24 tekrar): tamamlama farkı, Keşfet sık yenilenirse +0,011 ile
+  +0,019 arası (dört dinleyiciden ikisinde belirsiz), hiç yenilenmezse +0,003 ile +0,006 (hepsinde belirsiz). Kısa
+  kuyruk yeni tepkiyi zaten çabuk duyurur. Kuyruk hedefi büyütülürse yeniden ölç.
 
 ## Arayüz
 - **Hermes'te düzenli ifade pahalı.** 66 bin `artistKey` çağrısı 0,5-2,3 sn donma demek (ölçüldü). Uzun döngüde ad

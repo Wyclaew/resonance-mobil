@@ -1,7 +1,7 @@
 {
-  "desktopCommit": "e74ea536edcb66e3db61d70e8ac5f308eb3428dc",
+  "desktopCommit": "74bd3ca7202337b52e7db20bde12b6e98c96ca03",
   "files": {
-    "types.ts": "8e5e9e94b8a330fcb3440cff9234befff1b2daf2e98215f67968dbfc1af21d9e",
+    "types.ts": "49bb33e43aa351b149886f5f64aee94bb1648af51c29c56d91e6b15d4d137e58",
     "lib/karma.ts": "87c8a822a259131c2dfcd09eb9a7d1e6372bb22311563d8a104156a1997fb5f8",
     "lib/share.ts": "ecfc54ec9d92153406a833dbc3e885d03d2e6543f629fddeeaf637bc4f88f1f9",
     "lib/filters.ts": "2d1aacd6d3d77878eae8cb69e96dfd91312c10f26617623e03d770c3d00d4450",
@@ -15,7 +15,7 @@
     "lib/tags.ts": "77d737e819af51d4e31e87288a4a8da068578fdfcd781dd2ad34c7b78bcfe7a5",
     "lib/nowPlaying.ts": "375319090f9467666dce81ff5829240ea03f32888e7cb10407ce730b1c9fd228",
     "lib/deviceQueue.ts": "4431ec8086d5be7a5d7d8182d0d89f35c2306249c56591e3d4b90547dcf9197b",
-    "lib/recommender.ts": "09d52e5c5a5314cd5e6cb90f6ec2c9ff4548f2a995831fe90d6e63d81f43ea80",
+    "lib/recommender.ts": "776b1a59ababfa892817cb35f13a9d431b4120672ede329b9c778d59c327d181",
     "lib/discoverWeek.ts": "6eb58e39ede316df55d205f7341034bb7563051bfb875ef196382988f8d1805d",
     "lib/i18n.ts": "0671f5432ee79f16f5b343ed835a0f81fac0c2d7b984e5602eca35742ec6a40f",
     "lib/sync/engine.ts": "14ebeebe3446fb2d183b120a704743c96de10ba0ee56023fb4574c20f062b4eb",
@@ -34,7 +34,7 @@
     "lib/learning/listen.ts": "9f43c4bc67c1e76494e4a7ce4531340823337d2d8b0ae3e870eab8f374b18880",
     "lib/learning/listTaste.ts": "e704679ee762a5b3e93889da2cef6357d9a4f74da9f310c36c6f7ee19f6dbe59",
     "lib/learning/mood.ts": "b0d4eb681041ff38f9c71fd7a146a18d5d6fa11dc312fd986e9c8481ed6777fe",
-    "lib/learning/order.ts": "dea4707c77b947f7938c259f17a199a9d6a7cd7683442392d914001758bbe7f5",
+    "lib/learning/order.ts": "12de65e859d526a786186d2a91967624a8c60591e5ac36d9b676a3ac85690b76",
     "lib/learning/rank.ts": "99b4b0211b9002bf4e9da1b75eddfd67534d973cd291a0a95baf43d9034bafdf",
     "lib/learning/repeat.ts": "49a060137be244f2caa03bc5085c0146a8446984582218910b509022cd475429",
     "lib/learning/signals.ts": "60825cfd9cf17652f6f6db7fdde02f3595b1ff2f150b9d16a2066384673e4b66",
@@ -54,14 +54,14 @@
     "db/migrations.ts": "28a0615d6bbe6d16de7f65bee6db5558cfe79aa0f6786b962443a157aef5aa57"
   },
   "verbatim": {
-    "docs/LEARNING.md": "e8b05680ed161bbf6efb6db6c81698f666c102c7988b9931c2c58620b69cd628",
+    "docs/LEARNING.md": "73baed222e227b9dea13eba59b82dc0e2f107eaffc30c1db5012c601f045b747",
     "mobile/test/fixtures/learning/identity.json": "16ee038abb39b90b24d1ea7ee3d425f260022f43b6810a13a0e7bb6e4afb3f34",
     "mobile/test/fixtures/learning/list.json": "8766bc9995ffc36d3713891c1fa6c8663f083ae234a7fa16506940a7db7b72db",
     "mobile/test/fixtures/learning/listen.json": "987bcce596326f74ff37065ad23eda8016f06d65e2ee2355e6c8d0ac8034889e",
     "mobile/test/fixtures/learning/mood.json": "bd7e8c9d84dbe316f58be6fc24cd481736525e1248eeefc1f74e3acd893fe483",
-    "mobile/test/fixtures/learning/order.json": "ea07fdae144dd2ec49748e88c3208e2eeb33d229d63e1abc9b2c3d13cf1f50e2",
+    "mobile/test/fixtures/learning/order.json": "b68e90e910e9ea07a3e38f6c43fdbfeadc6f8fd767955ec35296ea5e2928cfca",
     "mobile/test/fixtures/learning/rank.json": "86b35b6c6cc646efecb703c4652bd56c3d58c8715615ad7329f183556a0619d3",
     "mobile/test/fixtures/learning/repeat.json": "c7308236f4aaa867d8c95b95b2abee9ebd84549ab0e47611aa01e89beb3fd02b",
-    "mobile/test/fixtures/learning/run.ts": "ecff06be72055a12fa1a89376b0bfda712755699db3f1c0ad7afddcf4379cb59"
+    "mobile/test/fixtures/learning/run.ts": "572570174812c0fbb41c6ce30a64026cce25e663a974fd4706278cc3343859d8"
   }
 }
