@@ -3,7 +3,7 @@ import TrackPlayer, { Event, State } from "react-native-track-player";
 import { t } from "../lib/i18n.mobile";
 import { onAdvancedTo, recordEndedPlay, usePlayerStore } from "../store/usePlayerStore";
 import { useToastStore } from "../store/useToastStore";
-import { shouldResume } from "./earlyEnd";
+import { reachedEnd, shouldResume } from "./earlyEnd";
 import { setWantPlaying, wantsPlayback } from "./intent";
 import * as engine from "./player";
 import { invalidateUrl } from "./urlCache";
@@ -70,7 +70,8 @@ export function installAutoAdvance(): void {
       }
       console.log(`[audio] boşluksuz geçiş (${lastPosition.toFixed(0)}/${lastDuration.toFixed(0)} sn): ${ev.track?.title ?? uid}`);
       await onAdvancedTo(uid, {
-        positionMs: Math.round(Math.max(lastPosition, lastDuration) * 1000),
+        // ⛔ BUG'DI: akışı üç kez kopup yarıda bırakılan şarkı da "sonuna kadar dinlendi" yazılıyordu.
+        positionMs: Math.round((reachedEnd(lastPosition, lastDuration) ? Math.max(lastPosition, lastDuration) : lastPosition) * 1000),
         durationMs: Math.round(lastDuration * 1000),
       });
     } catch (e) {

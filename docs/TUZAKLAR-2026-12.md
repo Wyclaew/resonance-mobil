@@ -76,6 +76,18 @@ senkron oturumu kapalı. Gerçek telefonda denenmeyenler en sonda.
   `m.` önekiyle taşı, kopyayı düzenleme.
 - **Söz köprüsü ağ hatasında fırlatmalı.** Boş dönerse ortak `lyrics.ts` "söz yok" diye 30 gün saklar.
 
+## Öğrenme girdileri
+- **Dinlemenin etiketi çaldığı ana aittir.** Filtre, liste ve tarz durumu ÇIKIŞTA okunursa yanlış yazılır: filtre
+  seçince bırakılan sıradan Keşfet şarkısı "filtreli" sayılıyordu (zevke 1 yerine 0,2). `playedFiltered` şarkı
+  değişince alınır. Telefonun eski kayıtlarında en çok 27 / 890 satır etkilenmiş olabilir (üst sınır).
+- **Motorda olmayan şarkının da dinlenmiş kısmı olabilir** (kapanıştan dönen, bağlantı bekleyen): `heardUid` +
+  `pendingStartMs`. Kuyruğu değiştiren her yeni yol önce `leaveCurrent()` çağırmalı; "başka cihazdan devam"
+  çağırmıyordu ve telefondaki dinleme kayboluyordu.
+- **"Bitti" olayı bitiş kanıtı değildir.** Yeniden bağlanma hakkı tükenince yarıda kalan şarkı tamamlanmış
+  yazılıyordu; artık çalma hatası sayılır (yarısı dinlendiyse yazılır, cezası yoktur).
+- **Arayüzsüz doğan servis yalnız `boot.ts`'i koşar.** Kuyruk kararının okuduğu her bellek kopyası (liste tarzı gibi)
+  orada yüklenmeli, `startup.ts`'te değil.
+
 ## Arayüz
 - **Hermes'te düzenli ifade pahalı.** 66 bin `artistKey` çağrısı 0,5-2,3 sn donma demek (ölçüldü). Uzun döngüde ad
   kimliği hesaplayacaksan sonucu sakla ya da ortak çekirdektekini kullan. Masaüstü `e74ea53` sonrası, radyodan

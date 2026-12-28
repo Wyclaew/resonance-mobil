@@ -5,6 +5,7 @@ import { create } from "zustand";
 
 import { pauseCount, setWantPlaying, wantsPlayback } from "../audio/intent";
 import * as engine from "../audio/player";
+import { reachedEnd } from "../audio/earlyEnd";
 import { useSleepTimer } from "../audio/sleepTimer";
 import { invalidateUrl, prewarmUrls } from "../audio/urlCache";
 import type { RemoteQueue } from "../lib/deviceQueue";
@@ -114,7 +115,7 @@ interface PlayerState {
   cycleShuffle: () => void;
   cycleRepeat: () => void;
   /** ⭐ Çapraz cihaz devam: başka cihazdaki kuyruğu DURAKLATILMIŞ kurar. */
-  adoptRemoteQueue: (remote: RemoteQueue) => void;
+  adoptRemoteQueue: (remote: RemoteQueue) => Promise<void>;
   /** Kapat-aç: son kuyruğu (Keşfet'se tamamını) duraklatılmış geri yükler. */
   restore: () => void;
   /** Sıradaki kararını etkileyen bir şey değişti (uyku, ayar) → hazırlığı yenile. */
@@ -161,8 +162,14 @@ let startSeq = 0;
 /** Besleme bitince çalmaya devam isteği, istendiği andaki durumla. */
 let playWhenRefilled: { pauses: number; seq: number } | null = null;
 const askToPlay = () => ({ pauses: pauseCount(), seq: startSeq });
-/** Kapanıştan geri gelen, henüz motora yüklenmemiş öğe: konumu `pendingStartMs`'te. */
-let restoredUid: string | null = null;
+/**
+ * Bir kısmı dinlenmiş ama şu an motorda olmayan öğe (kapanıştan geri gelen ya da bağlantı
+ * bekleyen): dinlenen kısım `pendingStartMs`'tedir.
+ * ⛔ BUG'DI: yalnız kapanış sayılıyordu; tünelde kopan şarkı geçilince dinlemesi kayboluyordu.
+ */
+let heardUid: string | null = null;
+/** Çalan şarkı filtreli Keşfet'te mi başladı? Çıkıştaki filtre başka olabilir. */
+let playedFiltered = false;
 /** Çıkışı yazılmış ama hâlâ ekranda duran öğe (öneri bekleniyor): ikinci basış yeniden yazmasın. */
 let leftUid: string | null = null;
 let lastPrevAt: number | null = null;
@@ -276,9 +283,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
    * Biten ya da geçilen parçanın dinlemesi. Ne anlama geldiğine ORTAK ÇEKİRDEK karar verir
    * (`learning/listen.ts`, docs/LEARNING.md): yanlış tuş, gezinme ve çalma hatası zevk değildir.
    */
-  function recordOutgoing(reason: ListenExit, positionMs: number, durationMs: number): void {
+  function recordOutgoing(why: ListenExit, positionMs: number, durationMs: number): void {
     const cur = get().current;
     if (!cur || cur.uid === leftUid) return;
+    // Akışı koptuğu için yarıda biten şarkı "bitti" ya da "geçildi" değil, çalma hatasıdır.
+    const reason = why === "ended" && !reachedEnd(positionMs / 1000, durationMs / 1000) ? "error" : why;
     const verdict = classifyExit({
       reason,
       positionMs,
@@ -293,12 +302,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     noteSkips(cur, verdict);
     if (!verdict.record) return;
 
-    const st = get();
     const listId = isRealPlaylist(cur.playlistId) ? cur.playlistId : null;
     // Haftalık Keşif liste gibi çalınır ama şarkılarını motor seçti → öneridir.
     const isRec = !!cur.isRecommendation || cur.playlistId === WEEKLY_ID;
     const context = listenContext({
-      filteredDiscovery: st.radioActive && st.radioPlaylistId === DISCOVERY_ID && st.discoveryFilters.length > 0,
+      filteredDiscovery: playedFiltered,
       isolatedList: !!listId && getPlaylistStyle(listId).isolate,
       virtualList: !!cur.playlistId && cur.playlistId !== DISCOVERY_ID,
       isRec,
@@ -342,8 +350,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     const { current, pendingStartMs } = get();
     if (!current) return { positionMs: 0, durationMs: 0 };
     if (engine.loadedItemUid() !== current.uid) {
-      // Süreç öldürülmeden önce dinlenen kısım: çıkışta yazılsın diye geri yüklenir.
-      return { positionMs: current.uid === restoredUid ? pendingStartMs : 0, durationMs: current.durationMs };
+      // Süreç ölmeden ya da bağlantı kopmadan önce dinlenen kısım çıkışta yazılsın.
+      return { positionMs: current.uid === heardUid ? pendingStartMs : 0, durationMs: current.durationMs };
     }
     const p = await TrackPlayer.getProgress().catch(() => ({ position: 0, duration: 0 }));
     return {
@@ -1215,17 +1223,15 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       prepareNext();
     },
 
-    adoptRemoteQueue: (remote) => {
+    adoptRemoteQueue: async (remote) => {
       if (!remote.queue.length) return;
-      epoch++;
-      // Başka cihazdan devralmak da Keşfet'i silmesin. Konum sıfırlamadan ÖNCE
-      // istenir (yerel çağrılar sırayla işlenir); anlık durum şimdi alınır.
-      const before = get();
-      if (inDiscovery(before)) {
-        void TrackPlayer.getProgress()
-          .then((p) => stashDiscovery(before, Math.round(p.position * 1000)))
-          .catch(() => stashDiscovery(before, before.pendingStartMs));
-      }
+      // Kuyruk duraklatılmış kurulur: çalma isteği sürseydi bekçi ya da kurtarma başlatırdı.
+      setWantPlaying(false);
+      // ⛔ BUG'DI: başka cihazdan devralınca telefonda çalan şarkının dinlemesi hiç yazılmıyordu.
+      const left = leaveCurrent();
+      const mine = epoch;
+      await left;
+      if (mine !== epoch) return; // o arada başka şey seçildi
       const index = Math.min(Math.max(0, remote.queueIndex), remote.queue.length - 1);
       engine.markUnloaded();
       void TrackPlayer.reset().catch(() => {});
@@ -1255,6 +1261,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const { current, index } = get();
       if (!current) return;
       invalidateUrl(current.sourceId);
+      heardUid = current.uid;
       await startAt(index, { startMs: positionMs });
     },
 
@@ -1320,7 +1327,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
             discoverySeedArtists: saved.seedArtists ?? [],
             discoveryFilters: saved.filters ?? [],
           });
-          restoredUid = queue[index].uid;
+          heardUid = queue[index].uid;
           console.log(`[devam] Keşfet geri yüklendi: ${index + 1}/${queue.length} (${age})`);
           return;
         }
@@ -1339,7 +1346,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           shuffleMode: saved.shuffleMode ?? "off",
           repeat: saved.repeat ?? "off",
         });
-        restoredUid = queue[index].uid;
+        heardUid = queue[index].uid;
         console.log(`[devam] kuyruk geri yüklendi: ${index + 1}/${queue.length}${radio ? " (akıllı karışık)" : ""} (${age})`);
       } catch (e) {
         console.warn("[devam] kayıtlı durum okunamadı:", e);
@@ -1370,6 +1377,13 @@ export async function onAdvancedTo(uid: string, natural: { positionMs: number; d
   finishStart();
 }
 
+
+// ⛔ BUG'DI: çıkışta o ANKİ filtreye bakılıyordu; filtre seçince bırakılan sıradan Keşfet
+// şarkısı "filtreli" (zevke beşte bir), filtre kaldırınca bırakılan da "filtresiz" yazılıyordu.
+usePlayerStore.subscribe((s, prev) => {
+  if (s.current?.uid === prev.current?.uid) return;
+  playedFiltered = s.radioActive && s.radioPlaylistId === DISCOVERY_ID && s.discoveryFilters.length > 0;
+});
 
 // Yer tutucu parçanın meta verisi geldi → kuyruk, mini oynatıcı ve bildirim adı görsün.
 onMetaFilled((trackId, meta) => {

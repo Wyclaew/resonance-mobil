@@ -40,7 +40,7 @@ export function useRemoteQueues(): { rows: RemoteQueue[]; reload: () => Promise<
 }
 
 export function adoptRemote(row: RemoteQueue, t: ReturnType<typeof useT>): void {
-  usePlayerStore.getState().adoptRemoteQueue(row);
+  void usePlayerStore.getState().adoptRemoteQueue(row);
   useToastStore.getState().show(t("sync.resumedFrom", { device: row.deviceName }), "success");
 }
 

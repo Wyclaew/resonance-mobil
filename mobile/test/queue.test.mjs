@@ -5,7 +5,7 @@ import { eng } from "./stubs/engine.mjs";
 import { plays } from "./stubs/history.mjs";
 import { tp } from "./stubs/track-player.mjs";
 import { DISCOVERY_ID, onAdvancedTo, usePlayerStore as S } from "../src/store/usePlayerStore.ts";
-import { setWantPlaying } from "../src/audio/intent.ts";
+import { setWantPlaying, wantsPlayback } from "../src/audio/intent.ts";
 import { useSettingsStore } from "../src/store/useSettingsStore.ts";
 import { useToastStore } from "../src/store/useToastStore.ts";
 import { decideNext } from "../src/store/queueLogic.ts";
@@ -361,4 +361,71 @@ test("üst üste iki öneri geçilince bir kez başka tarz teklif edilir", async
   tp.position = 12;
   await S.getState().next();
   assert.equal(offers(), 1);
+});
+
+/** Çıkışta yazılan son dinlemenin bağlamı, süresi. */
+const lastPlay = () => plays.at(-1);
+
+test("filtre değişince bırakılan şarkı, ÇALDIĞI andaki filtreyle yazılır", async (ctx) => {
+  ctx.after(() => S.setState({ discoveryFilters: [] }));
+  await discover(ctx);
+  tp.position = 90;
+  globalThis.__recs = recs("b");
+  S.getState().setDiscoveryFilters(["phonk"]);
+  await S.getState().startDiscovery({ force: true });
+  assert.equal(lastPlay().context, null, "filtresiz Keşfet şarkısı");
+  tp.position = 90;
+  globalThis.__recs = recs("c");
+  S.getState().setDiscoveryFilters([]);
+  await S.getState().startDiscovery({ force: true });
+  assert.equal(lastPlay().context, "filter", "filtreli Keşfet şarkısı");
+});
+
+test("bağlantı beklerken geçilen şarkının dinlenen kısmı kaybolmaz", async (ctx) => {
+  ctx.mock.timers.enable({ apis: ["setTimeout"] });
+  const list = tracks(3);
+  await S.getState().playNow(list[0], list);
+  Object.assign(eng, { fail: () => true, errorText: "UnknownHostException: resolve host" });
+  await S.getState().reconnect(150_000);
+  assert.equal(eng.silenced, true);
+  await S.getState().next();
+  assert.deepEqual(plays.map((p) => [p.id, p.ms]), [["t0", 150_000]]);
+});
+
+test("öneri beklenirken üst üste \"sonraki\" aynı dinlemeyi bir kez yazar", async (ctx) => {
+  const open = gate(ctx, "__recGate");
+  const list = tracks(1);
+  await S.getState().playNow(list[0], list);
+  tp.position = 40;
+  const presses = [S.getState().next(), S.getState().next(), S.getState().next()];
+  await settle();
+  open();
+  await Promise.all(presses);
+  assert.equal(plays.length, 1);
+});
+
+test("akışı yarıda kesilen şarkı ne bitmiş ne de geçilmiş sayılır", async () => {
+  const list = tracks(4);
+  await S.getState().playNow(list[0], list);
+  // Üç kez yeniden bağlanıp vazgeçildi: 200 saniyelik şarkının 20. saniyesi.
+  await onAdvancedTo(S.getState().queue[1].uid, { positionMs: 20_000, durationMs: 200_000 });
+  assert.equal(plays.length, 0);
+  await onAdvancedTo(S.getState().queue[2].uid, { positionMs: 199_000, durationMs: 200_000 });
+  assert.deepEqual(plays.map((p) => [p.id, p.ms]), [["t1", 199_000]]);
+});
+
+test("başka cihazdan devralmak telefondaki dinlemeyi yazar, Keşfet'i kenara koyar, müziği başlatmaz", async (ctx) => {
+  await discover(ctx);
+  tp.position = 80;
+  const loads = eng.started.length;
+  const remote = { mode: "normal", queue: tracks(3), queueIndex: 1, positionMs: 60_000, seeds: [], filters: [] };
+  await S.getState().adoptRemoteQueue(remote);
+  assert.deepEqual(plays.map((p) => [p.id, p.ms]), [["a0", 80_000]]);
+  assert.equal(S.getState().savedDiscovery.positionMs, 80_000);
+  assert.equal(S.getState().current.id, "t1");
+  assert.equal(wantsPlayback(), false);
+  assert.equal(eng.started.length, loads);
+  // Öteki cihazda dinlenen kısım burada ikinci kez yazılmaz.
+  await S.getState().next();
+  assert.equal(plays.length, 1);
 });

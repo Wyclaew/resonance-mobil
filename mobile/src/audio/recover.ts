@@ -2,6 +2,7 @@ import { AppState } from "react-native";
 
 import * as Extractor from "../../modules/resonance-extractor";
 import { bootData, bootPlayer } from "../lib/boot";
+import { useDownloadStore } from "../store/useDownloadStore";
 import { usePlayerStore } from "../store/usePlayerStore";
 import { wantsPlayback } from "./intent";
 import { canRecover, playingAgeMs } from "./playingMark";
@@ -28,6 +29,7 @@ export async function recoverPlayback(): Promise<void> {
   }
   localStorage.setItem(LAST_KEY, String(Date.now()));
   await bootPlayer();
+  await useDownloadStore.getState().refresh(); // ağ yoksa ilerideki indirilmiş şarkı bulunsun
   const { current, toggle } = usePlayerStore.getState();
   if (!current || wantsPlayback()) return;
   console.log(`[audio] süreç çalarken kapanmış (${Math.round(age / 1000)} sn önce) — sürdürülüyor: ${current.title}`);

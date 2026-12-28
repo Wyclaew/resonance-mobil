@@ -47,8 +47,7 @@ export function runStartupTasks(): void {
     .catch((e) => console.warn("[açılış] indirme sırası geri yüklenemedi:", e));
   const loadStyles = () =>
     void loadPlaylistStyles().catch((e) => console.warn("[liste tarzı] yüklenemedi:", e));
-  loadStyles();
-  installStyleMigration();
+  installStyleMigration(); // tarzların kendisi `bootPlayer`'da yüklendi
   void getDb()
     .then((db) => db.select<{ id: string }[]>("SELECT id FROM playlists WHERE deleted = 0"))
     .then((rows) => migrateRecBlocks(rows.map((r) => r.id)))

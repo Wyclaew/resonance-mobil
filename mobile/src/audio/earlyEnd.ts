@@ -9,9 +9,14 @@ const MAX_RESUMES = 3;
 
 const resumes = new Map<string, number>();
 
+/** Şarkının sonuna gerçekten gelindi mi? Süre bilinmiyorsa bitişe inanılır. */
+export function reachedEnd(position: number, duration: number): boolean {
+  return !(duration > 0) || position >= duration - END_TOLERANCE;
+}
+
 /** `true` → aynı parçaya kaldığı saniyeden yeniden bağlanılmalı. */
 export function shouldResume(uid: string, position: number, duration: number): boolean {
-  if (!(duration > 0) || position >= duration - END_TOLERANCE) return false;
+  if (reachedEnd(position, duration)) return false;
   const n = (resumes.get(uid) ?? 0) + 1;
   resumes.set(uid, n);
   return n <= MAX_RESUMES;

@@ -8,6 +8,7 @@ import { useSettingsStore } from "../store/useSettingsStore";
 import { getDb } from "./db";
 import { initDeviceId } from "./device";
 import { loadMobileSettings } from "./mobileSettings";
+import { loadPlaylistStyles } from "./playlistStyleSync";
 import { hydrateLocalStorage, installWebShims } from "./webShims";
 
 /**
@@ -39,7 +40,10 @@ export const bootData = once(async () => {
 /** Ses motoru, olay dinleyicileri ve kaldığın kuyruk (duraklatılmış). */
 export const bootPlayer = once(async () => {
   await bootData();
-  await setupAudio();
+  // ⛔ BUG'DI: liste tarzları yalnız arayüz açılınca okunuyordu; arka planda yeniden doğan
+  // servis tarzlı listeye tarzsız öneri getiriyordu.
+  const styles = loadPlaylistStyles().catch((e) => console.warn("[liste tarzı] yüklenemedi:", e));
+  await Promise.all([setupAudio(), styles]);
   installPlaybackState();
   installAutoAdvance();
   installKeepAlive();
