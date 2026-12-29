@@ -1,8 +1,9 @@
 import * as Clipboard from "expo-clipboard";
+import * as DocumentPicker from "expo-document-picker";
 import Constants from "expo-constants";
 import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { Alert, AppState, Pressable, ScrollView, Text, View } from "react-native";
+import { Alert, AppState, Platform, Pressable, ScrollView, Text, View } from "react-native";
 
 import { Icon } from "../../src/components/Icon";
 import { useBottomSpace } from "../../src/components/MiniPlayer";
@@ -15,6 +16,8 @@ import { loadPlaylistStyles } from "../../src/lib/playlistStyleSync";
 import { sendReport } from "../../src/lib/bugReport";
 import { diagnosticsReport, runDiagnostics, type DiagStep } from "../../src/lib/diagnose";
 import { cacheUsage, clearTempCache, type CacheUsage } from "../../src/lib/downloads";
+import { inspectDownloadedQuality, validateLocalReplacement, replaceWithLocalAudio, type DownloadQualityFinding } from "../../src/lib/localAudioQuality";
+import { effectiveKbps } from "../../src/lib/localAudioQualityPolicy";
 import { ago, bytes, date } from "../../src/lib/fmt";
 import { hapticSuccess } from "../../src/lib/haptics";
 import type { Lang } from "../../src/lib/i18n";
@@ -124,6 +127,69 @@ function BackgroundPlayRow() {
   );
 }
 
+/** Offline inspection of downloaded files; no automatic internet re-downloads. */
+function DownloadQualityRepair() {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  const [findings, setFindings] = useState<DownloadQualityFinding[] | null>(null);
+  const scan = async () => {
+    setBusy(true);
+    try { setFindings(await inspectDownloadedQuality()); }
+    catch { useToastStore.getState().show(t("m.quality.failed"), "error"); }
+    finally { setBusy(false); }
+  };
+  const repair = async (finding: DownloadQualityFinding) => {
+    setBusy(true);
+    const active = () => {
+      const job = useDownloadStore.getState().jobs[finding.track_id];
+      return usePlayerStore.getState().current?.id === finding.track_id ||
+        !!job && ["running", "queued", "waiting"].includes(job.status);
+    };
+    try {
+      if (active()) { useToastStore.getState().show(t("m.quality.active"), "info"); return; }
+      const picked = await DocumentPicker.getDocumentAsync({ type: "audio/*", copyToCacheDirectory: true, multiple: false });
+      if (picked.canceled || !picked.assets?.length) return;
+      const uri = picked.assets[0].uri;
+      if (!(await validateLocalReplacement(finding, uri))) {
+        useToastStore.getState().show(t("m.quality.notMatch"), "info");
+        return;
+      }
+      const confirmed = await new Promise<boolean>((resolve) => Alert.alert(
+        t("m.quality.confirmTitle"),
+        t("m.quality.confirmBody"),
+        [{ text: t("common.cancel"), style: "cancel", onPress: () => resolve(false) },
+         { text: t("m.quality.replace"), onPress: () => resolve(true) }],
+        { cancelable: true, onDismiss: () => resolve(false) },
+      ));
+      if (!confirmed) return;
+      const ok = await replaceWithLocalAudio(finding, uri, active);
+      useToastStore.getState().show(t(ok ? "m.quality.replaced" : "m.quality.failed"), ok ? "info" : "error");
+      setFindings(await inspectDownloadedQuality());
+    } catch { useToastStore.getState().show(t("m.quality.failed"), "error"); }
+    finally { setBusy(false); }
+  };
+  if (Platform.OS !== "android") return null;
+  const low = findings?.filter((f) => f.assessment === "low") ?? [];
+  return (
+    <>
+      <Row title={t("m.quality.title")} sub={t("m.quality.description")} />
+      <View className="px-5 pb-3">
+        <Button label={t("m.quality.scan")} onPress={() => void scan()} busy={busy} />
+      </View>
+      {findings && <Row title={t("m.quality.summary", {
+        low: low.length, total: findings.length,
+        borderline: findings.filter((f) => f.assessment === "borderline").length,
+        unknown: findings.filter((f) => f.assessment === "unknown").length,
+      })} sub={t("m.quality.limit")} />}
+      {low.map((f) => <Row key={f.track_id} title={f.title || f.artist}
+        sub={f.probe ? `${f.artist} · ${f.probe.bitrateKbps ? "" : "~"}${Math.round(effectiveKbps(f.probe) ?? 0)} kbps` : f.artist}
+        onPress={busy ? undefined : () => void repair(f)} right={
+          <Text className="text-accent text-[13px]">{t("m.quality.replace")}</Text>
+        } />)}
+    </>
+  );
+}
+
 function Playback() {
   const t = useT();
   const lang = useLang();
@@ -169,6 +235,7 @@ function Playback() {
         />
         <Row title={t("m.settings.dataSaver")} right={<Toggle value={mobile.dataSaver} onChange={(v) => void setDataSaver(v)} />} />
         <Row title={t("m.settings.wifiOnly")} right={<Toggle value={mobile.wifiOnly} onChange={(v) => void setWifiOnly(v)} />} />
+        <DownloadQualityRepair />
       </Section>
     </>
   );

@@ -132,3 +132,26 @@ test("geri yüklenen kazanırsa şarkılar bulutta sonradan silinmiş olsa da ka
   assert.equal(live.find((r) => r.track_id === "b").added_at, 20);
   assert.equal(rows.find((r) => r.track_id === "c").added_at, 10);
 });
+
+import { REPLACE_CACHE_SQL } from "../src/lib/localAudioQualityPolicy.ts";
+test("local quality cache replacement is compare-and-swap, preserves identity/history", () => {
+  const db = new DatabaseSync(":memory:");
+  db.exec(`CREATE TABLE tracks(id TEXT PRIMARY KEY,title TEXT,artist TEXT,duration_ms INTEGER);
+    CREATE TABLE cache(track_id TEXT PRIMARY KEY,file_path TEXT,bytes INTEGER,format TEXT,downloaded INTEGER,last_played INTEGER);
+    CREATE TABLE play_history(track_id TEXT, ms_played INTEGER);
+    INSERT INTO tracks VALUES('track','Synthetic','Fixture',100000);
+    INSERT INTO cache VALUES('track','file:///old.m4a',800000,'M4A',1,44);
+    INSERT INTO play_history VALUES('track',1000);`);
+  const args = {$1:"file:///new.m4a",$2:2000000,$3:"audio/mp4a-latm",$4:"track",$5:"file:///stale.m4a",$6:800000,$7:"M4A",$8:"Synthetic",$9:"Fixture",$10:100000};
+  const replace = db.prepare(REPLACE_CACHE_SQL);
+  assert.equal(replace.run(args).changes, 0);
+  assert.equal(db.prepare("SELECT file_path FROM cache").get().file_path, "file:///old.m4a");
+  assert.equal(replace.run({...args,$5:"file:///old.m4a",$8:"Stale title"}).changes, 0);
+  assert.equal(db.prepare("SELECT file_path FROM cache").get().file_path, "file:///old.m4a");
+  assert.equal(replace.run({...args,$5:"file:///old.m4a"}).changes, 1);
+  assert.equal(db.prepare("SELECT file_path FROM cache").get().file_path, "file:///new.m4a");
+  assert.equal(db.prepare("SELECT last_played FROM cache").get().last_played, 44);
+  assert.equal(db.prepare("SELECT ms_played FROM play_history WHERE track_id='track'").get().ms_played, 1000);
+  assert.equal(replace.run({...args,$5:"file:///old.m4a"}).changes, 0);
+  db.close();
+});

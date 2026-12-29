@@ -25,7 +25,19 @@ export interface ResolvedTrack {
   streams: AudioStreamInfo[];
 }
 
+export interface LocalAudioProbe {
+  mime: string;
+  durationMs: number;
+  bitrateKbps: number | null;
+  sampleRate: number | null;
+  channels: number | null;
+  bytes: number;
+  title: string | null;
+  artist: string | null;
+}
+
 interface Native {
+  probeLocalAudio(uri: string): Promise<LocalAudioProbe>;
   resolve(videoId: string): Promise<ResolvedTrack>;
   resolveMany(videoIds: string[], concurrency: number): Promise<(ResolvedTrack & { error?: string })[]>;
   radio(videoId: string, limit: number): Promise<Track[]>;
@@ -81,6 +93,9 @@ export const searchPlaylists = (query: string, limit = 8) => native.searchPlayli
  * — masaüstündeki `localFiles.ts` ile aynı kimlik kuralı.
  */
 export const scanLocal = (limit = 2000) => native.scanLocal(limit);
+
+/** App-owned file:// media only, no network. */
+export const probeLocalAudio = (uri: string) => native.probeLocalAudio(uri);
 
 /**
  * ⭐ En iyi ses akışını seç.

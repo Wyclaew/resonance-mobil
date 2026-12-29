@@ -190,6 +190,49 @@ class ResonanceExtractorModule : Module() {
             pm.isIgnoringBatteryOptimizations(ctx.packageName)
         }
 
+        /**
+         * Inspect local app-owned media only. No network, decoding or source resolution.
+         * DocumentPicker copies explicitly selected files into the app cache first.
+         */
+        AsyncFunction("probeLocalAudio") { uri: String ->
+            val ctx = appContext.reactContext ?: error("No application context")
+            val parsed = android.net.Uri.parse(uri)
+            require(parsed.scheme == "file" && parsed.authority.isNullOrEmpty())
+            val file = java.io.File(parsed.path ?: error("No file path")).canonicalFile
+            val allowed = listOf(ctx.filesDir.canonicalFile, ctx.cacheDir.canonicalFile)
+            require(allowed.any { file.path.startsWith(it.path + java.io.File.separator) })
+            require(file.isFile && file.length() > 0)
+            val extractor = android.media.MediaExtractor()
+            val retriever = android.media.MediaMetadataRetriever()
+            try {
+                extractor.setDataSource(file.path)
+                val formats = (0 until extractor.trackCount).map { extractor.getTrackFormat(it) }
+                val audio = formats.filter { it.getString(android.media.MediaFormat.KEY_MIME)?.startsWith("audio/") == true }
+                require(audio.size == 1 && formats.none { it.getString(android.media.MediaFormat.KEY_MIME)?.startsWith("video/") == true })
+                val format = audio.single()
+                retriever.setDataSource(file.path)
+                val duration = if (format.containsKey(android.media.MediaFormat.KEY_DURATION))
+                    format.getLong(android.media.MediaFormat.KEY_DURATION) / 1000L
+                else retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                val bitrate = if (format.containsKey(android.media.MediaFormat.KEY_BIT_RATE))
+                    format.getInteger(android.media.MediaFormat.KEY_BIT_RATE).toDouble() / 1000.0
+                else 0.0
+                mapOf(
+                    "mime" to (format.getString(android.media.MediaFormat.KEY_MIME) ?: ""),
+                    "durationMs" to duration,
+                    "bitrateKbps" to if (bitrate > 0) bitrate else null,
+                    "sampleRate" to if (format.containsKey(android.media.MediaFormat.KEY_SAMPLE_RATE)) format.getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE) else null,
+                    "channels" to if (format.containsKey(android.media.MediaFormat.KEY_CHANNEL_COUNT)) format.getInteger(android.media.MediaFormat.KEY_CHANNEL_COUNT) else null,
+                    "bytes" to file.length(),
+                    "title" to retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_TITLE),
+                    "artist" to retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ARTIST)
+                )
+            } finally {
+                extractor.release()
+                retriever.release()
+            }
+        }.runOnQueue(io)
+
         // ── Çalma servisine köprü (ResonanceControl, patches/) ──────────────
         Function("setSleepTimer") { durationMs: Double, fadeMs: Double ->
             ResonanceControl.setSleepTimer(durationMs.toLong(), fadeMs.toLong())

@@ -78,3 +78,38 @@ test("yarıda kesilen müzik yalnız az önce çalıyorduysa ve döngüye girmed
   assert.equal(canRecover(3 * 60 * min, Infinity), false); // saatler sonra ses açılmaz
   assert.equal(canRecover(10_000, 0.5 * min), false); // art arda ölüyor
 });
+
+// Synthetic metadata: screening and replacement never require a protected recording.
+import { assessAudio, effectiveKbps, replacementAllowed } from "../src/lib/localAudioQualityPolicy.ts";
+const fixture = {
+  mime: "audio/mp4a-latm", durationMs: 100_000, bitrateKbps: 64, bytes: 800_000,
+  sampleRate: 44100, channels: 2, title: "Synthetic Track", artist: "Fixture Artist",
+};
+const expected = { title: fixture.title, artist: fixture.artist, durationMs: fixture.durationMs };
+test("audio screening is codec aware, unknown is not presumed low", () => {
+  assert.equal(assessAudio(fixture), "low");
+  assert.equal(assessAudio({...fixture, bitrateKbps: 112}), "borderline");
+  assert.equal(assessAudio({...fixture, bitrateKbps: 128}), "acceptable");
+  assert.equal(assessAudio({...fixture, channels: 1}), "unknown");
+  assert.equal(assessAudio({...fixture, mime: "audio/opus", bitrateKbps: 60}), "low");
+  assert.equal(assessAudio({...fixture, mime: "audio/opus", bitrateKbps: 80}), "borderline");
+  assert.equal(assessAudio({...fixture, mime: "audio/opus", bitrateKbps: 100}), "acceptable");
+  assert.equal(assessAudio({...fixture, mime: "audio/unknown"}), "unknown");
+  assert.equal(effectiveKbps({...fixture, bitrateKbps: null}), 64);
+  assert.equal(assessAudio({...fixture, bitrateKbps: null, bytes: 0}), "unknown");
+  assert.equal(assessAudio({...fixture, bitrateKbps: null, bytes: 5_000_000}), "unknown");
+});
+test("only substantially stronger matching local metadata can replace low quality", () => {
+  const better = {...fixture, bitrateKbps: 160, bytes: 2_000_000};
+  assert.equal(replacementAllowed(expected, fixture, better), true);
+  for (const invalid of [
+    {...better, title: "Other"},
+    {...better, artist: null},
+    {...better, durationMs: 120_000},
+    {...better, bitrateKbps: 64},
+    {...better, bitrateKbps: null},
+    {...better, channels: 1},
+    {...better, sampleRate: 22050},
+    {...better, mime: "audio/mpeg"},
+  ]) assert.equal(replacementAllowed(expected, fixture, invalid), false);
+});
