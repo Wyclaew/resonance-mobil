@@ -16,7 +16,7 @@ import { loadPlaylistStyles } from "../../src/lib/playlistStyleSync";
 import { sendReport } from "../../src/lib/bugReport";
 import { diagnosticsReport, runDiagnostics, type DiagStep } from "../../src/lib/diagnose";
 import { cacheUsage, clearTempCache, type CacheUsage } from "../../src/lib/downloads";
-import { inspectDownloadedQuality, keepReplacement, pendingRollbacks, replaceWithLocalAudio, undoReplacement, validateLocalReplacement, type DownloadQualityFinding } from "../../src/lib/localAudioQuality";
+import { forgetPicked, inspectDownloadedQuality, keepReplacement, pendingRollbacks, replaceWithLocalAudio, undoReplacement, validateLocalReplacement, type DownloadQualityFinding } from "../../src/lib/localAudioQuality";
 import { effectiveKbps } from "../../src/lib/localAudioQualityPolicy";
 import type { RollbackEntry } from "../../src/lib/qualityRollback";
 import { preparedNext } from "../../src/audio/player";
@@ -186,11 +186,14 @@ function DownloadQualityRepair() {
   const repair = async (finding: DownloadQualityFinding) => {
     setBusy(true);
     const active = () => fileInUse(finding.track_id);
+    let copy: string | null = null;
     try {
       if (active()) { useToastStore.getState().show(t("m.quality.active"), "info"); return; }
+      // `.webm` bilerek yok: Android etiketini okuyamıyor, denetim onu hep reddederdi (ölçüldü).
       const picked = await DocumentPicker.getDocumentAsync({ type: "audio/*", copyToCacheDirectory: true, multiple: false });
       if (picked.canceled || !picked.assets?.length) return;
       const uri = picked.assets[0].uri;
+      copy = uri;
       const verdict = await validateLocalReplacement(finding, uri);
       if (verdict !== "allowed") {
         toast(verdict === "unknown" ? "m.quality.unverified" : "m.quality.notMatch");
@@ -200,7 +203,7 @@ function DownloadQualityRepair() {
         t("m.quality.confirmTitle"),
         t("m.quality.confirmBody"),
         [{ text: t("common.cancel"), style: "cancel", onPress: () => resolve(false) },
-         { text: t("m.quality.replace"), onPress: () => resolve(true) }],
+         { text: t("m.quality.confirm"), onPress: () => resolve(true) }],
         { cancelable: true, onDismiss: () => resolve(false) },
       ));
       if (!confirmed) return;
@@ -208,7 +211,10 @@ function DownloadQualityRepair() {
       useToastStore.getState().show(t(ok ? "m.quality.replaced" : "m.quality.failed"), ok ? "info" : "error");
       await refresh();
     } catch { useToastStore.getState().show(t("m.quality.failed"), "error"); }
-    finally { setBusy(false); }
+    finally {
+      if (copy) forgetPicked(copy);
+      setBusy(false);
+    }
   };
   if (Platform.OS !== "android") return null;
   const low = findings?.filter((f) => f.assessment === "low" && !kept.some((k) => k.trackId === f.track_id)) ?? [];

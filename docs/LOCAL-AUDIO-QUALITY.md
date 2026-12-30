@@ -31,3 +31,11 @@ Required: same title and artist tags, duration, channel count and codec; no lowe
 ## Verification status
 
 Policy, compare-and-swap, crash recovery, undo and cleanup references are covered by Node tests with real SQLite and temporary files. `AudioProbe.kt` type-checks on its own against the Android 36 SDK. The module has not been built with Gradle, and probing, decoding and the screen have not been run on a device. Next: test with synthetic tagged CBR, VBR, cover-art, truncated and corrupted files.
+
+## Öykünücü denemesi (2026-12-30, Android 16, yalnız sentetik ses)
+
+- Tarama: AAC 64, MP3 64, Opus 40, büyük kapaklı AAC 64 ve kesik dosya "düşük"; AAC 112 "orta"; mono "belirsiz"; AAC 192 ve Opus 146 iyi.
+- Reddedilenler: ortası rastgele veriyle ya da sıfırla bozulmuş, kesik, kısa, etiketsiz ve yanlış adlı dosyalar.
+- Değiştirme AAC, Opus (`.opus`) ve değişken hızlı MP3'te çalıştı. Geri alma, eskiyi silme, eski dosyanın kaybolması, yeniden açılış, çalan ve sıradaki şarkının korunması ile üç günlük temizlik doğrulandı.
+- `.webm` dosyası yerine konamaz: Android bu kapsayıcının etiketlerini okuyamıyor. Aynı ses `.opus` olarak seçilebilir.
+- Denenmeyen: gerçek telefon, gerçek müzik, büyük kütüphanede tarama süresi, kopyalama sürerken uygulamanın ölmesi (yalnız testte).

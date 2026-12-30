@@ -1,5 +1,5 @@
 import * as Crypto from "expo-crypto";
-import { File } from "expo-file-system";
+import { File, Paths } from "expo-file-system";
 import * as Extractor from "../../modules/resonance-extractor";
 import { getDb } from "./db";
 import { audioDir, rollbackFiles } from "./downloads";
@@ -49,6 +49,13 @@ const expectedOf = (f: DownloadQualityFinding) => ({ title: f.title, artist: f.a
 export async function validateLocalReplacement(finding: DownloadQualityFinding, uri: string): Promise<ReplacementVerdict> {
   if (!finding.probe) return "unknown";
   return replacementVerdict(expectedOf(finding), finding.probe, await Extractor.probeLocalAudio(uri, true));
+}
+
+/** Seçicinin ÖNBELLEĞE aldığı kopyayı siler; kullanıcının kendi dosyasına dokunmaz. */
+export function forgetPicked(uri: string): void {
+  try {
+    if (uri.startsWith(Paths.cache.uri)) new File(uri).delete();
+  } catch { /* sistem önbelleği kendisi de boşaltır */ }
 }
 
 const EXTENSIONS: Record<string, string[]> = {
