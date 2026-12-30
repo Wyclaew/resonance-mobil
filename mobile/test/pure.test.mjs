@@ -8,6 +8,7 @@ import { canRecover, markPlaying, playingAgeMs } from "../src/audio/playingMark.
 import { resolveCached } from "../src/audio/urlCache.ts";
 import { karmaLabel } from "../src/lib/fmt.ts";
 import * as prefs from "../src/lib/playlistPrefs.ts";
+import { BOOST_STEPS, boostGain, getMobileSettings, parseBoost } from "../src/lib/mobileSettings.ts";
 import { isNewer } from "../src/lib/updater.ts";
 import { versionScore } from "../src/lib/versionMatch.ts";
 
@@ -77,4 +78,12 @@ test("yarıda kesilen müzik yalnız az önce çalıyorduysa ve döngüye girmed
   assert.equal(canRecover(10_000, Infinity), true);
   assert.equal(canRecover(3 * 60 * min, Infinity), false); // saatler sonra ses açılmaz
   assert.equal(canRecover(10_000, 0.5 * min), false); // art arda ölüyor
+});
+
+test("ses yükseltici: varsayılan ve bozuk kayıt kapalı, üst sınır +6 dB", () => {
+  assert.equal(getMobileSettings().volumeBoostDb, 0);
+  for (const raw of [undefined, "", "1", "-6", "60", "NaN", "3.0"]) assert.equal(parseBoost(raw), 0);
+  for (const db of BOOST_STEPS) assert.equal(parseBoost(String(db)), db);
+  assert.equal(boostGain(0), 1); // yerel taraf tam 1'i "kapalı" sayar
+  assert.ok(BOOST_STEPS.every((db) => boostGain(db) <= 2));
 });
