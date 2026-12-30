@@ -16,6 +16,7 @@ import { invalidateUrl, resolveCached } from "../audio/urlCache";
 import { getDb } from "./db";
 import { errorText, isNetworkError, NetworkDownError } from "./netError";
 import { ensureTrack } from "./playlists";
+import { discardRollback, referencedNames, type RollbackFiles } from "./qualityRollback";
 import { findAlternative, unavailableKind, type UnavailableKind } from "./relink";
 import type { Track } from "../types";
 
@@ -58,6 +59,15 @@ export function audioDir(): Directory {
   if (!dir.exists) dir.create({ intermediates: true });
   return dir;
 }
+
+/** Kalite değişiminin geri dönüş kopyaları için dosya erişimi (bkz. `qualityRollback.ts`). */
+export const rollbackFiles: RollbackFiles = {
+  size: (path) => {
+    const f = new File(path);
+    return f.exists ? (f.size ?? 0) : null;
+  },
+  remove: (path) => new File(path).delete(),
+};
 
 function extensionFor(stream: AudioStreamInfo): string {
   const mime = (stream.mimeType || "").toLowerCase();
@@ -343,16 +353,15 @@ export async function removeDownload(trackId: string): Promise<void> {
     }
   }
   await db.execute(`DELETE FROM cache WHERE track_id = $1`, [trackId]);
+  await discardRollback(db, rollbackFiles, trackId);
 }
 
 /** Kaydı olmayan ses dosyaları (iptal edilen, yarıda kalıp unutulan indirmeler) bu yaştan sonra silinir. */
 const ORPHAN_AGE_MS = 3 * 24 * 3600 * 1000;
 
 export async function sweepOrphanFiles(): Promise<number> {
-  const db = await getDb();
-  const known = new Set(
-    (await db.select<{ file_path: string }[]>(`SELECT file_path FROM cache`)).map((r) => r.file_path.split("/").pop())
-  );
+  // Kalite değişiminin eski kopyası da "kayıtlı" sayılır; kullanıcı karar verene dek kalır.
+  const known = await referencedNames(await getDb());
   let removed = 0;
   for (const f of audioDir().list()) {
     if (!(f instanceof File) || known.has(f.name)) continue;

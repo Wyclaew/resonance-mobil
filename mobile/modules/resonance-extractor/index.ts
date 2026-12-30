@@ -27,17 +27,25 @@ export interface ResolvedTrack {
 
 export interface LocalAudioProbe {
   mime: string;
+  /** Kabın bildirdiği süre. */
   durationMs: number;
+  /** Okunan son ses örneğinin zamanı; örnekler sonuna kadar okunamadıysa null. */
+  audioMs: number | null;
+  /** Yalnız ses örneklerinin toplamı (kapak ve etiketler hariç); okunamadıysa null. */
+  audioBytes: number | null;
+  /** Başlıkta yazan değer; kanıt değildir. */
   bitrateKbps: number | null;
   sampleRate: number | null;
   channels: number | null;
   bytes: number;
   title: string | null;
   artist: string | null;
+  /** Baş, orta ve son çözülebildi mi? Denetim istenmediyse ya da yapılamadıysa "unknown". */
+  integrity: "ok" | "failed" | "unknown";
 }
 
 interface Native {
-  probeLocalAudio(uri: string): Promise<LocalAudioProbe>;
+  probeLocalAudio(uri: string, verify: boolean): Promise<LocalAudioProbe>;
   resolve(videoId: string): Promise<ResolvedTrack>;
   resolveMany(videoIds: string[], concurrency: number): Promise<(ResolvedTrack & { error?: string })[]>;
   radio(videoId: string, limit: number): Promise<Track[]>;
@@ -94,8 +102,8 @@ export const searchPlaylists = (query: string, limit = 8) => native.searchPlayli
  */
 export const scanLocal = (limit = 2000) => native.scanLocal(limit);
 
-/** App-owned file:// media only, no network. */
-export const probeLocalAudio = (uri: string) => native.probeLocalAudio(uri);
+/** Yalnız uygulamanın kendi file:// dosyaları, ağ yok. `verify`: ayrıca çözülebildiğini denetler. */
+export const probeLocalAudio = (uri: string, verify = false) => native.probeLocalAudio(uri, verify);
 
 /**
  * ⭐ En iyi ses akışını seç.
