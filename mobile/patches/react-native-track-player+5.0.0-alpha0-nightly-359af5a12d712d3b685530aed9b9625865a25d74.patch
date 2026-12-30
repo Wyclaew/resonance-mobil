@@ -129,7 +129,7 @@ index 0000000..2ea70bb
 +}
 diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/boost/BoostProcessor.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/boost/BoostProcessor.kt
 new file mode 100644
-index 0000000..6a6f68e
+index 0000000..c9f3205
 --- /dev/null
 +++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/boost/BoostProcessor.kt
 @@ -0,0 +1,217 @@
@@ -322,10 +322,10 @@ index 0000000..6a6f68e
 +    override fun buildAudioSink(
 +        context: Context,
 +        enableFloatOutput: Boolean,
-+        enableAudioOutputPlaybackParams: Boolean,
++        enableAudioTrackPlaybackParams: Boolean,
 +    ): AudioSink = DefaultAudioSink.Builder(context)
 +        .setEnableFloatOutput(enableFloatOutput)
-+        .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
++        .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
 +        .setAudioProcessors(arrayOf(processor))
 +        .build()
 +
@@ -620,7 +620,7 @@ index 13a6c60..de4e441 100644
      }
  
 diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
-index b495b5a..7c56537 100644
+index b495b5a..0df57d2 100644
 --- a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
 +++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
 @@ -9,6 +9,7 @@ import android.os.Binder
@@ -631,7 +631,15 @@ index b495b5a..7c56537 100644
  import android.provider.Settings
  import android.view.KeyEvent
  import androidx.annotation.MainThread
-@@ -70,6 +71,15 @@ class MusicService : HeadlessJsMediaService() {
+@@ -24,6 +25,7 @@ import androidx.media3.common.Rating
+ import androidx.media3.common.util.BitmapLoader
+ import androidx.media3.exoplayer.ExoPlayer
+ import androidx.media3.session.CommandButton
++import androidx.media3.session.DefaultMediaNotificationProvider
+ import androidx.media3.session.MediaSession
+ import androidx.media3.session.SessionCommand
+ import androidx.media3.session.SessionCommands
+@@ -70,6 +72,15 @@ class MusicService : HeadlessJsMediaService() {
      private var lastWake: Long = 0
      var onStartCommandIntentValid: Boolean = true
  
@@ -647,7 +655,7 @@ index b495b5a..7c56537 100644
      fun acquireWakeLock() {
          acquireWakeLockNow(this)
      }
-@@ -119,6 +129,7 @@ class MusicService : HeadlessJsMediaService() {
+@@ -119,6 +130,7 @@ class MusicService : HeadlessJsMediaService() {
              )
              .build()
          super.onCreate()
@@ -655,7 +663,7 @@ index b495b5a..7c56537 100644
      }
  
      enum class AppKilledPlaybackBehavior(val string: String) {
-@@ -165,15 +176,23 @@ class MusicService : HeadlessJsMediaService() {
+@@ -165,15 +177,23 @@ class MusicService : HeadlessJsMediaService() {
  
      override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
          onStartCommandIntentValid = intent != null
@@ -680,7 +688,7 @@ index b495b5a..7c56537 100644
          }
          return START_STICKY
      }
-@@ -206,9 +225,12 @@ class MusicService : HeadlessJsMediaService() {
+@@ -206,9 +226,12 @@ class MusicService : HeadlessJsMediaService() {
              handleAudioFocus = playerOptions?.getBoolean(AUTO_HANDLE_INTERRUPTIONS) ?: true,
              interceptPlayerActionsTriggeredExternally = true,
              skipSilence = playerOptions?.getBoolean(SKIP_SILENCE) ?: false,
@@ -694,7 +702,7 @@ index b495b5a..7c56537 100644
          fakePlayer.release()
          mediaSession.player = player.forwardingPlayer
          observeEvents()
-@@ -307,10 +329,7 @@ class MusicService : HeadlessJsMediaService() {
+@@ -307,10 +330,7 @@ class MusicService : HeadlessJsMediaService() {
  
          if (mediaSession.mediaNotificationControllerInfo != null) {
              // https://github.com/androidx/media/blob/c35a9d62baec57118ea898e271ac66819399649b/demos/session_service/src/main/java/androidx/media3/demo/session/DemoMediaLibrarySessionCallback.kt#L107
@@ -706,7 +714,7 @@ index b495b5a..7c56537 100644
              mediaSession.setAvailableCommands(
                  mediaSession.mediaNotificationControllerInfo!!,
                  sessionCommandsBuilder.build(),
-@@ -362,7 +381,9 @@ class MusicService : HeadlessJsMediaService() {
+@@ -362,7 +382,9 @@ class MusicService : HeadlessJsMediaService() {
  
      @MainThread
      fun load(track: Track) {
@@ -716,7 +724,7 @@ index b495b5a..7c56537 100644
      }
  
      @MainThread
-@@ -385,19 +406,228 @@ class MusicService : HeadlessJsMediaService() {
+@@ -385,19 +407,228 @@ class MusicService : HeadlessJsMediaService() {
          player.clear()
      }
  
@@ -947,7 +955,7 @@ index b495b5a..7c56537 100644
      }
  
      @MainThread
-@@ -538,6 +768,14 @@ class MusicService : HeadlessJsMediaService() {
+@@ -538,6 +769,14 @@ class MusicService : HeadlessJsMediaService() {
  
          scope.launch {
              event.audioItemTransition.collect {
@@ -962,7 +970,7 @@ index b495b5a..7c56537 100644
                  if (it !is AudioItemTransitionReason.REPEAT) {
                      emitPlaybackTrackChangedEvents(
                          player.previousIndex,
-@@ -792,6 +1030,11 @@ class MusicService : HeadlessJsMediaService() {
+@@ -792,6 +1031,11 @@ class MusicService : HeadlessJsMediaService() {
  
      @MainThread
      override fun onDestroy() {
@@ -974,7 +982,7 @@ index b495b5a..7c56537 100644
          if (::player.isInitialized) {
              Timber.d("Releasing media session and destroying player")
              mediaSession.release()
-@@ -911,7 +1154,7 @@ class MusicService : HeadlessJsMediaService() {
+@@ -911,7 +1155,7 @@ class MusicService : HeadlessJsMediaService() {
                  isAutoCompanionController
              ) {
                  MediaSession.ConnectionResult.AcceptedResultBuilder(session)
@@ -983,7 +991,7 @@ index b495b5a..7c56537 100644
                      .setAvailableSessionCommands(
                          sessionCommands
                              ?: MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
-@@ -933,13 +1176,18 @@ class MusicService : HeadlessJsMediaService() {
+@@ -933,13 +1177,18 @@ class MusicService : HeadlessJsMediaService() {
          ): ListenableFuture<SessionResult> {
              player.forwardingPlayer.let {
                  when (command.customAction) {
@@ -1003,7 +1011,7 @@ index b495b5a..7c56537 100644
          }
  
  
-@@ -948,6 +1196,7 @@ class MusicService : HeadlessJsMediaService() {
+@@ -948,6 +1197,7 @@ class MusicService : HeadlessJsMediaService() {
              controllerInfo: MediaSession.ControllerInfo,
              intent: Intent
          ): Boolean {
@@ -1011,7 +1019,7 @@ index b495b5a..7c56537 100644
              return onMediaKeyEvent(intent) ?: super.onMediaButtonEvent(
                  session,
                  controllerInfo,
-@@ -996,6 +1245,23 @@ class MusicService : HeadlessJsMediaService() {
+@@ -996,6 +1246,23 @@ class MusicService : HeadlessJsMediaService() {
  
          const val TASK_KEY = "TrackPlayer"
  
