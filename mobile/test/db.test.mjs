@@ -175,7 +175,7 @@ async function library(t) {
     exec: (sql) => raw.exec(sql),
     row: () => raw.prepare("SELECT file_path, bytes, format, last_played, downloaded FROM cache WHERE track_id = 't'").get(),
     record: {
-      trackId: "t", title: "Synthetic", artist: "Fixture", durationMs: 100000,
+      trackId: "t", source: "youtube", sourceId: "t", title: "Synthetic", artist: "Fixture", durationMs: 100000,
       oldPath: OLD, oldBytes: 8, oldFormat: "M4A", newPath: NEW, newBytes: 11, newFormat: "audio/mp4a-latm",
     },
     copy: async () => (writeFileSync(NEW, "new-new-new"), true),
@@ -261,6 +261,25 @@ test("geri alma: eski dosya kayıp, şarkı yeniden inmiş, satır düşmüş ya
   lib.exec("DELETE FROM tracks WHERE id = 't'");
   assert.equal(await undoRollback(lib.db, lib.files, "t"), "changed");
   assert.equal(lib.row(), undefined);
+});
+
+test("same track id after relink cannot accept a stale replacement or undo", async (t) => {
+  const lib = await library(t);
+  assert.equal(await lib.swap(async () => {
+    await lib.copy();
+    lib.exec("UPDATE tracks SET source_id = 'new-source' WHERE id = 't'");
+    return true;
+  }), false);
+  assert.equal(lib.row().file_path, lib.OLD);
+  assert.equal(await lib.swap(lib.copy, { sourceId: "new-source" }), true);
+  lib.exec("UPDATE tracks SET source_id = 'third-source' WHERE id = 't'");
+  assert.equal((await lib.list())[0].undoable, false);
+  assert.equal(await undoRollback(lib.db, lib.files, "t"), "changed");
+  assert.equal(lib.row().file_path, lib.NEW);
+  lib.exec("DELETE FROM cache");
+  assert.equal(await undoRollback(lib.db, lib.files, "t"), "changed");
+  assert.equal(lib.row(), undefined);
+  assert.equal(existsSync(lib.OLD), true);
 });
 
 test("eski dosya kaybolduysa geri alınmaz, çalışan dosya yerinde kalır", async (t) => {

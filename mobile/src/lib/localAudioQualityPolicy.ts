@@ -104,4 +104,5 @@ export const replacementAllowed = (...args: Parameters<typeof replacementVerdict
 export const REPLACE_CACHE_SQL = `UPDATE cache SET file_path = $1, bytes = $2, format = $3
   WHERE track_id = $4 AND file_path = $5 AND bytes = $6 AND downloaded = 1
   AND format IS $7 AND EXISTS (SELECT 1 FROM tracks t WHERE t.id = $4
-    AND t.title = $8 AND t.artist = $9 AND t.duration_ms = $10)`;
+    AND t.title = $8 AND t.artist = $9 AND t.duration_ms = $10
+    AND t.source = $11 AND t.source_id = $12)`;

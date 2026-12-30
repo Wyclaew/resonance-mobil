@@ -11,6 +11,8 @@ interface CacheRow {
   file_path: string;
   bytes: number;
   format: string | null;
+  source: string;
+  source_id: string;
   title: string;
   artist: string;
   duration_ms: number;
@@ -30,7 +32,7 @@ function exclusive<T>(job: () => Promise<T>): Promise<T> {
 
 export async function inspectDownloadedQuality(): Promise<DownloadQualityFinding[]> {
   const db = await getDb();
-  const rows = await db.select<CacheRow[]>(`SELECT c.track_id, c.file_path, c.bytes, c.format, t.title, t.artist, t.duration_ms
+  const rows = await db.select<CacheRow[]>(`SELECT c.track_id, c.file_path, c.bytes, c.format, t.source, t.source_id, t.title, t.artist, t.duration_ms
     FROM cache c JOIN tracks t ON t.id = c.track_id WHERE c.downloaded = 1 ORDER BY t.title`);
   const findings: DownloadQualityFinding[] = [];
   for (const row of rows) {
@@ -75,7 +77,7 @@ export function replaceWithLocalAudio(finding: DownloadQualityFinding, uri: stri
     if (old.bytes !== finding.bytes || !EXTENSIONS[codec(picked.mime)]?.includes(ext)) return false;
     const target = new File(audioDir(), `quality-${Crypto.randomUUID()}${ext}`);
     const record = {
-      trackId: finding.track_id, title: finding.title, artist: finding.artist, durationMs: finding.duration_ms,
+      trackId: finding.track_id, source: finding.source, sourceId: finding.source_id, title: finding.title, artist: finding.artist, durationMs: finding.duration_ms,
       oldPath: finding.file_path, oldBytes: finding.bytes, oldFormat: finding.format,
       newPath: target.uri, newBytes: picked.bytes, newFormat: picked.mime,
     };

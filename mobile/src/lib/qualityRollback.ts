@@ -13,6 +13,8 @@ import { REPLACE_CACHE_SQL } from "./localAudioQualityPolicy";
 
 export interface RollbackRecord {
   trackId: string;
+  source: string;
+  sourceId: string;
   title: string;
   artist: string;
   durationMs: number;
@@ -59,6 +61,17 @@ async function recordOf(db: DbLike, trackId: string): Promise<RollbackRecord | n
 
 async function forget(db: DbLike, trackId: string): Promise<void> {
   await db.execute(`DELETE FROM settings WHERE key = $1`, [PREFIX + trackId]);
+}
+
+/** Legacy candidate records without source identity stay protected but cannot be restored. */
+async function identityMatches(db: DbLike, r: RollbackRecord): Promise<boolean> {
+  if (!r.source || !r.sourceId) return false;
+  const rows = await db.select<{ id: string }[]>(
+    `SELECT id FROM tracks WHERE id = $1 AND source = $2 AND source_id = $3
+      AND title = $4 AND artist = $5 AND duration_ms = $6`,
+    [r.trackId, r.source, r.sourceId, r.title, r.artist, r.durationMs]
+  );
+  return rows.length === 1;
 }
 
 async function cachePathOf(db: DbLike, trackId: string): Promise<string | null> {
@@ -130,7 +143,7 @@ export async function swapWithRollback(
   // `listRollbacks` sonradan veritabanına bakıp karar verir.
   const result = await db.execute(REPLACE_CACHE_SQL, [
     record.newPath, record.newBytes, record.newFormat, record.trackId, record.oldPath,
-    record.oldBytes, record.oldFormat, record.title, record.artist, record.durationMs,
+    record.oldBytes, record.oldFormat, record.title, record.artist, record.durationMs, record.source, record.sourceId,
   ]);
   if (result.rowsAffected === 1) return true;
   await abandon();
@@ -148,7 +161,7 @@ export async function listRollbacks(db: DbLike, files: RollbackFiles): Promise<R
     } else if (files.size(r.oldPath) === null) {
       await forget(db, r.trackId);
     } else {
-      out.push({ ...r, undoable: current === r.newPath || current === null });
+      out.push({ ...r, undoable: (current === r.newPath || current === null) && await identityMatches(db, r) });
     }
   }
   return out;
@@ -159,20 +172,27 @@ export async function undoRollback(db: DbLike, files: RollbackFiles, trackId: st
   const r = await recordOf(db, trackId);
   if (!r) return "none";
   if (files.size(r.oldPath) !== r.oldBytes) return "missing";
+  if (!await identityMatches(db, r)) return "changed";
   let changed = await db.execute(
-    `UPDATE cache SET file_path = $1, bytes = $2, format = $3 WHERE track_id = $4 AND file_path = $5`,
-    [r.oldPath, r.oldBytes, r.oldFormat, trackId, r.newPath]
+    `UPDATE cache SET file_path = $1, bytes = $2, format = $3 WHERE track_id = $4 AND file_path = $5
+      AND bytes = $6 AND format IS $7 AND downloaded = 1
+      AND EXISTS (SELECT 1 FROM tracks WHERE id = $4 AND source = $8 AND source_id = $9
+        AND title = $10 AND artist = $11 AND duration_ms = $12)`,
+    [r.oldPath, r.oldBytes, r.oldFormat, trackId, r.newPath, r.newBytes, r.newFormat,
+      r.source, r.sourceId, r.title, r.artist, r.durationMs]
   );
   if (changed.rowsAffected === 0) {
     // Yeni dosya dışarıdan silinince satır da düşer (`cachedPath`); indirme geri gelsin.
     changed = await db.execute(
       `INSERT INTO cache (track_id, file_path, bytes, format, last_played, downloaded)
        SELECT id, $1, $2, $3, $4, 1 FROM tracks WHERE id = $5
+         AND source = $6 AND source_id = $7 AND title = $8 AND artist = $9 AND duration_ms = $10
        ON CONFLICT(track_id) DO NOTHING`,
-      [r.oldPath, r.oldBytes, r.oldFormat, Date.now(), trackId]
+      [r.oldPath, r.oldBytes, r.oldFormat, Date.now(), trackId,
+        r.source, r.sourceId, r.title, r.artist, r.durationMs]
     );
   }
-  if (changed.rowsAffected === 0 && (await cachePathOf(db, trackId)) !== r.oldPath) return "changed";
+  if (changed.rowsAffected === 0 && ((await cachePathOf(db, trackId)) !== r.oldPath || !await identityMatches(db, r))) return "changed";
   await forget(db, trackId);
   return "undone";
 }
