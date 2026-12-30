@@ -190,6 +190,21 @@ class ResonanceExtractorModule : Module() {
             pm.isIgnoringBatteryOptimizations(ctx.packageName)
         }
 
+        /**
+         * Yalnız uygulamanın kendi klasörlerindeki dosyayı ölçer; ağ yok.
+         * Dosya seçici, seçilen dosyayı önce uygulamanın önbelleğine kopyalar.
+         */
+        AsyncFunction("probeLocalAudio") { uri: String, verify: Boolean ->
+            val ctx = appContext.reactContext ?: error("No application context")
+            val parsed = android.net.Uri.parse(uri)
+            require(parsed.scheme == "file" && parsed.authority.isNullOrEmpty())
+            val file = java.io.File(parsed.path ?: error("No file path")).canonicalFile
+            val allowed = listOf(ctx.filesDir.canonicalFile, ctx.cacheDir.canonicalFile)
+            require(allowed.any { file.path.startsWith(it.path + java.io.File.separator) })
+            require(file.isFile && file.length() > 0)
+            AudioProbe.probe(file, verify)
+        }.runOnQueue(io)
+
         // ── Çalma servisine köprü (ResonanceControl, patches/) ──────────────
         Function("setSleepTimer") { durationMs: Double, fadeMs: Double ->
             ResonanceControl.setSleepTimer(durationMs.toLong(), fadeMs.toLong())

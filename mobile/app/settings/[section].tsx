@@ -1,8 +1,9 @@
 import * as Clipboard from "expo-clipboard";
+import * as DocumentPicker from "expo-document-picker";
 import Constants from "expo-constants";
 import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { Alert, AppState, Pressable, ScrollView, Text, View } from "react-native";
+import { Alert, AppState, Platform, Pressable, ScrollView, Text, View } from "react-native";
 
 import { Icon } from "../../src/components/Icon";
 import { useBottomSpace } from "../../src/components/MiniPlayer";
@@ -15,6 +16,10 @@ import { loadPlaylistStyles } from "../../src/lib/playlistStyleSync";
 import { sendReport } from "../../src/lib/bugReport";
 import { diagnosticsReport, runDiagnostics, type DiagStep } from "../../src/lib/diagnose";
 import { cacheUsage, clearTempCache, type CacheUsage } from "../../src/lib/downloads";
+import { inspectDownloadedQuality, keepReplacement, pendingRollbacks, replaceWithLocalAudio, undoReplacement, validateLocalReplacement, type DownloadQualityFinding } from "../../src/lib/localAudioQuality";
+import { effectiveKbps } from "../../src/lib/localAudioQualityPolicy";
+import type { RollbackEntry } from "../../src/lib/qualityRollback";
+import { preparedNext } from "../../src/audio/player";
 import { ago, bytes, date } from "../../src/lib/fmt";
 import { hapticSuccess } from "../../src/lib/haptics";
 import type { Lang } from "../../src/lib/i18n";
@@ -124,6 +129,113 @@ function BackgroundPlayRow() {
   );
 }
 
+/** Şarkının dosyasına şu an dokunulmamalı mı? Çalan, sıradaki olarak yüklenmiş ya da inen. */
+function fileInUse(trackId: string): boolean {
+  const job = useDownloadStore.getState().jobs[trackId];
+  const { current, queue } = usePlayerStore.getState();
+  const next = preparedNext();
+  return current?.id === trackId || (!!next && queue.some((q) => q.uid === next.uid && q.id === trackId)) ||
+    (!!job && ["running", "queued", "waiting"].includes(job.status));
+}
+
+/** İnen dosyaları çevrimdışı ölçer; internetten yeniden indirmez. */
+function DownloadQualityRepair() {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  const [findings, setFindings] = useState<DownloadQualityFinding[] | null>(null);
+  const [kept, setKept] = useState<RollbackEntry[]>([]);
+  const toast = (key: Key, kind: "info" | "error" = "info") => useToastStore.getState().show(t(key), kind);
+  useEffect(() => {
+    if (Platform.OS === "android") pendingRollbacks().then(setKept, () => {});
+  }, []);
+  const refresh = async () => {
+    setKept(await pendingRollbacks());
+    if (findings) setFindings(await inspectDownloadedQuality());
+  };
+  const undo = async (entry: RollbackEntry) => {
+    setBusy(true);
+    try {
+      const result = await undoReplacement(entry.trackId, () => fileInUse(entry.trackId));
+      toast(result === "undone" ? "m.quality.undone" : result === "active" ? "m.quality.active"
+        : result === "changed" ? "m.quality.undoChanged" : "m.quality.undoGone");
+      await useDownloadStore.getState().refresh();
+      await refresh();
+    } catch { toast("m.quality.failed", "error"); }
+    finally { setBusy(false); }
+  };
+  const dropOld = async (entry: RollbackEntry) => {
+    setBusy(true);
+    try {
+      const done = await keepReplacement(entry.trackId, () => fileInUse(entry.trackId));
+      toast(done ? "m.quality.oldDropped" : "m.quality.active");
+      await refresh();
+    } catch { toast("m.quality.failed", "error"); }
+    finally { setBusy(false); }
+  };
+  const choose = (entry: RollbackEntry) => Alert.alert(entry.title || entry.artist, t("m.quality.old"), [
+    { text: t("common.cancel"), style: "cancel" },
+    { text: t("m.quality.dropOld"), style: "destructive", onPress: () => void dropOld(entry) },
+    ...(entry.undoable ? [{ text: t("m.quality.undo"), onPress: () => void undo(entry) }] : []),
+  ]);
+  const scan = async () => {
+    setBusy(true);
+    try { setFindings(await inspectDownloadedQuality()); }
+    catch { useToastStore.getState().show(t("m.quality.failed"), "error"); }
+    finally { setBusy(false); }
+  };
+  const repair = async (finding: DownloadQualityFinding) => {
+    setBusy(true);
+    const active = () => fileInUse(finding.track_id);
+    try {
+      if (active()) { useToastStore.getState().show(t("m.quality.active"), "info"); return; }
+      const picked = await DocumentPicker.getDocumentAsync({ type: "audio/*", copyToCacheDirectory: true, multiple: false });
+      if (picked.canceled || !picked.assets?.length) return;
+      const uri = picked.assets[0].uri;
+      const verdict = await validateLocalReplacement(finding, uri);
+      if (verdict !== "allowed") {
+        toast(verdict === "unknown" ? "m.quality.unverified" : "m.quality.notMatch");
+        return;
+      }
+      const confirmed = await new Promise<boolean>((resolve) => Alert.alert(
+        t("m.quality.confirmTitle"),
+        t("m.quality.confirmBody"),
+        [{ text: t("common.cancel"), style: "cancel", onPress: () => resolve(false) },
+         { text: t("m.quality.replace"), onPress: () => resolve(true) }],
+        { cancelable: true, onDismiss: () => resolve(false) },
+      ));
+      if (!confirmed) return;
+      const ok = await replaceWithLocalAudio(finding, uri, active);
+      useToastStore.getState().show(t(ok ? "m.quality.replaced" : "m.quality.failed"), ok ? "info" : "error");
+      await refresh();
+    } catch { useToastStore.getState().show(t("m.quality.failed"), "error"); }
+    finally { setBusy(false); }
+  };
+  if (Platform.OS !== "android") return null;
+  const low = findings?.filter((f) => f.assessment === "low" && !kept.some((k) => k.trackId === f.track_id)) ?? [];
+  return (
+    <>
+      <Row title={t("m.quality.title")} sub={t("m.quality.description")} />
+      <View className="px-5 pb-3">
+        <Button label={t("m.quality.scan")} onPress={() => void scan()} busy={busy} />
+      </View>
+      {findings && <Row title={t("m.quality.summary", {
+        low: low.length, total: findings.length,
+        borderline: findings.filter((f) => f.assessment === "borderline").length,
+        unknown: findings.filter((f) => f.assessment === "unknown").length,
+      })} sub={t("m.quality.limit")} />}
+      {low.map((f) => <Row key={f.track_id} title={f.title || f.artist}
+        sub={f.probe ? `${f.artist} · ${f.probe.audioBytes ? "" : "≤"}${Math.round(effectiveKbps(f.probe) ?? 0)} kbps` : f.artist}
+        onPress={busy ? undefined : () => void repair(f)} right={
+          <Text className="text-accent text-[13px]">{t("m.quality.replace")}</Text>
+        } />)}
+      {kept.map((k) => <Row key={`kept-${k.trackId}`} title={k.title || k.artist} sub={t("m.quality.old")}
+        onPress={busy ? undefined : () => choose(k)} right={
+          <Text className="text-accent text-[13px]">{t(k.undoable ? "m.quality.undo" : "m.quality.choice")}</Text>
+        } />)}
+    </>
+  );
+}
+
 function Playback() {
   const t = useT();
   const lang = useLang();
@@ -175,6 +287,7 @@ function Playback() {
         />
         <Row title={t("m.settings.dataSaver")} right={<Toggle value={mobile.dataSaver} onChange={(v) => void setDataSaver(v)} />} />
         <Row title={t("m.settings.wifiOnly")} right={<Toggle value={mobile.wifiOnly} onChange={(v) => void setWifiOnly(v)} />} />
+        <DownloadQualityRepair />
       </Section>
     </>
   );

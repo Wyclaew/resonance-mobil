@@ -80,6 +80,71 @@ test("yarıda kesilen müzik yalnız az önce çalıyorduysa ve döngüye girmed
   assert.equal(canRecover(10_000, 0.5 * min), false); // art arda ölüyor
 });
 
+// Uydurma ölçümler: gerçek kayıt gerekmez.
+import { assessAudio, effectiveKbps, measuredKbps, replacementAllowed, replacementVerdict } from "../src/lib/localAudioQualityPolicy.ts";
+/** 100 sn'lik dosya; `kbps` gerçekten taşınan ses, başlık ayrıca verilir. */
+const probe = (kbps, over = {}) => ({
+  mime: "audio/mp4a-latm", durationMs: 100_000, audioMs: 99_980, audioBytes: kbps * 12_500, bitrateKbps: kbps,
+  bytes: kbps * 12_500 + 20_000, sampleRate: 44100, channels: 2, title: "Synthetic Track", artist: "Fixture Artist",
+  integrity: "unknown", ...over,
+});
+const expected = { title: "Synthetic Track", artist: "Fixture Artist", durationMs: 100_000 };
+
+test("ses kalitesi biçime göre ve ölçülen sese göre değerlendirilir", () => {
+  assert.equal(assessAudio(probe(64)), "low");
+  assert.equal(assessAudio(probe(112)), "borderline");
+  assert.equal(assessAudio(probe(128)), "acceptable");
+  assert.equal(assessAudio(probe(64, { channels: 1 })), "unknown");
+  const opus = { mime: "audio/opus" };
+  assert.deepEqual([60, 80, 100].map((k) => assessAudio(probe(k, opus))), ["low", "borderline", "acceptable"]);
+  assert.equal(assessAudio(probe(128, { mime: "audio/unknown" })), "unknown");
+});
+
+test("başlıktaki bit hızı kanıt sayılmaz", () => {
+  // Bağımsız incelemenin örneği: 160 yazıyor, 100 sn'de 800.000 bayt taşıyor.
+  const lying = probe(64, { bitrateKbps: 160, bytes: 800_000 });
+  assert.equal(measuredKbps(lying), 64);
+  assert.equal(assessAudio(lying), "low");
+  // Örnekler okunamasa da dosya boyutu üst sınırdır.
+  assert.equal(assessAudio({ ...lying, audioBytes: null, audioMs: null }), "low");
+  // Gömülü 3 MB kapak ortalamayı şişirmez; ölçüm yoksa "iyi" denmez.
+  const cover = probe(64, { bitrateKbps: 160, bytes: 3_800_000 });
+  assert.equal(assessAudio(cover), "low");
+  assert.equal(assessAudio({ ...cover, audioBytes: null }), "unknown");
+  // Değişken bit hızı: başlık yalnız ilk karenin 32'sini söylüyor.
+  assert.equal(assessAudio(probe(245, { mime: "audio/mpeg", bitrateKbps: 32 })), "acceptable");
+  assert.equal(assessAudio(probe(245, { bitrateKbps: null })), "acceptable");
+  // Kısa yazılmış süre ortalamayı büyütür: okunan sesle uyuşmuyorsa ölçüm sayılmaz.
+  assert.equal(measuredKbps(probe(64, { durationMs: 40_000 })), null);
+  assert.equal(assessAudio(probe(64, { durationMs: 40_000 })), "unknown");
+  assert.equal(effectiveKbps(probe(64, { audioBytes: null, bytes: 0 })), null);
+});
+
+test("yalnız çözülebildiği kanıtlanan, belirgin daha iyi ve aynı kayıt kabul edilir", () => {
+  const old = probe(64);
+  const better = probe(160, { integrity: "ok" });
+  assert.equal(replacementVerdict(expected, old, better), "allowed");
+  const verdicts = (list) => list.map((over) => replacementVerdict(expected, old, { ...better, ...over }));
+  assert.deepEqual(
+    verdicts([
+      { title: "Other" }, { durationMs: 120_000, audioMs: 120_000 }, { channels: 1 }, { sampleRate: 22050 },
+      { mime: "audio/mpeg" }, { integrity: "failed" }, { audioBytes: 800_000 },
+    ]),
+    Array(7).fill("mismatch")
+  );
+  assert.deepEqual(
+    verdicts([
+      { artist: null }, { title: " " }, { integrity: "unknown" }, { audioBytes: null }, { audioMs: null },
+      { audioMs: 50_000 }, { mime: "audio/x-ms-wma" }, { sampleRate: null },
+    ]),
+    Array(8).fill("unknown")
+  );
+  assert.equal(replacementAllowed(expected, probe(112), better), false); // eskisi düşük değil
+  assert.equal(replacementAllowed(expected, probe(64, { mime: "audio/unknown" }), better), false);
+  // Bilinen sınır: 64'ten 160'a yeniden kodlanmış dosya ölçümle ayırt edilemez, kullanıcı onayı şart.
+  assert.equal(replacementAllowed(expected, old, probe(160, { integrity: "ok" })), true);
+});
+
 test("ses yükseltici: varsayılan ve bozuk kayıt kapalı, üst sınır +6 dB", () => {
   assert.equal(getMobileSettings().volumeBoostDb, 0);
   for (const raw of [undefined, "", "1", "-6", "60", "NaN", "3.0"]) assert.equal(parseBoost(raw), 0);
