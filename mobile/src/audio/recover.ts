@@ -17,9 +17,14 @@ const uiOpen = () => AppState.currentState === "active";
  * ⛔ BUG'DI (ölçüldü): müzik bir daha gelmiyor, boş bir bildirim kalıyordu.
  */
 export async function recoverPlayback(): Promise<void> {
-  if (Extractor.takePlayRequest()) return playFromHeadset();
   // Olağan açılış: çalma başlayınca servis zaten bu yoldan geçer.
-  if (wantsPlayback() || uiOpen()) return;
+  if (Extractor.hasPlayRequest()) return playFromHeadset();
+  if (wantsPlayback() || uiOpen()) {
+    await bootPlayer();
+    // Arayüz açılırken basılan "oynat" tuşu kaybolmasın.
+    if (Extractor.hasPlayRequest()) await playFromHeadset();
+    return;
+  }
   await bootData();
   if (wantsPlayback() || uiOpen()) return;
   const age = playingAgeMs();
@@ -42,8 +47,10 @@ async function playFromHeadset(): Promise<void> {
   await bootPlayer();
   await useDownloadStore.getState().refresh();
   const { current, toggle } = usePlayerStore.getState();
+  // İstek açılış BİTİNCE alınır: bu arada duraklat tuşuna basıldıysa müzik başlamaz.
+  const asked = Extractor.takePlayRequest();
   if (wantsPlayback()) return;
-  if (!current) {
+  if (!asked || !current) {
     Extractor.dropStartNotification();
     return;
   }

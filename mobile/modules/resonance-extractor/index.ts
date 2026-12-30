@@ -59,6 +59,7 @@ interface Native {
   setVoteState(trackId: string, direction: number | null, note: string | null, noteMs: number): boolean;
   setCurrentGain(trackId: string, gain: number): boolean;
   setBoost(gain: number): void;
+  hasPlayRequest(): boolean;
   takePlayRequest(): boolean;
   dropStartNotification(): boolean;
   startHeadlessTask(taskKey: string): boolean;
@@ -158,6 +159,9 @@ export const startHeadlessTask = (taskKey: string): boolean => native.startHeadl
 
 /** Çalmıyorken (ağ bekleme, indirme) işlemciyi en çok `ms` uyanık tut; 0 bırakır. */
 export const holdCpu = (ms: number): void => native.holdCpu(ms);
+
+/** Kulaklıktan "oynat" isteği bekliyor mu? (tüketmez) */
+export const hasPlayRequest = (): boolean => native.hasPlayRequest();
 
 /** Çalma servisini kulaklığın "oynat" tuşu mu açtı? Bir kez `true` döner. */
 export const takePlayRequest = (): boolean => native.takePlayRequest();

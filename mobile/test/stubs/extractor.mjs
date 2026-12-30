@@ -12,4 +12,7 @@ export const holds = [];
 export const holdCpu = (ms) => void holds.push(ms);
 export const boosts = [];
 export const setBoost = (gain) => void boosts.push(gain);
-export const takePlayRequest = () => false, dropStartNotification = () => true;
+export const headset = { asked: false, dropped: 0 };
+export const hasPlayRequest = () => headset.asked;
+export const takePlayRequest = () => { const a = headset.asked; headset.asked = false; return a; };
+export const dropStartNotification = () => { headset.dropped++; return true; };

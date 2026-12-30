@@ -221,6 +221,9 @@ class ResonanceExtractorModule : Module() {
         Function("startHeadlessTask") { taskKey: String ->
             appContext.reactContext?.let { ResonanceControl.startHeadlessTask(it, taskKey) } ?: false
         }
+        Function("hasPlayRequest") {
+            ResonanceControl.hasPlayRequest()
+        }
         Function("takePlayRequest") {
             ResonanceControl.takePlayRequest()
         }

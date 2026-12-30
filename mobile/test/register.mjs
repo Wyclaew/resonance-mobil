@@ -16,6 +16,7 @@ const PACKAGES = {
 /** Taklit edilen uygulama dosyaları; `FAKES=store|engine|styles` seçer. */
 const FAKES = {
   store: {
+    "src/lib/boot.ts": "boot.mjs",
     "src/audio/player.ts": "engine.mjs",
     "src/lib/history.ts": "history.mjs",
     "src/lib/downloads.ts": "downloads.mjs",

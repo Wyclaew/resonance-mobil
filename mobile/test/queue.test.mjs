@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import test, { beforeEach } from "node:test";
 
+import { boot } from "./stubs/boot.mjs";
 import { eng } from "./stubs/engine.mjs";
+import { headset } from "./stubs/extractor.mjs";
 import { plays } from "./stubs/history.mjs";
 import { tp } from "./stubs/track-player.mjs";
 import { DISCOVERY_ID, onAdvancedTo, prewarmDiscovery, usePlayerStore as S } from "../src/store/usePlayerStore.ts";
 import { noteHeard } from "../src/audio/heardAt.ts";
 import { setWantPlaying, wantsPlayback } from "../src/audio/intent.ts";
+import { recoverPlayback } from "../src/audio/recover.ts";
 import { useSettingsStore } from "../src/store/useSettingsStore.ts";
 import { useToastStore } from "../src/store/useToastStore.ts";
 import { decideNext } from "../src/store/queueLogic.ts";
@@ -490,4 +493,23 @@ test("önden hazırlanırken filtre değişirse eski türdeki parti kullanılmaz
   await warming;
   await discover(ctx, "yeni");
   assert.ok(ids().every((id) => id.startsWith("yeni")));
+});
+
+test("kulaklıktan açılış: istek sürerse çalar, açılış sürerken duraklatılırsa çalmaz", async () => {
+  const list = tracks(2);
+  const cold = () => {
+    setWantPlaying(false);
+    eng.started.length = 0;
+    S.setState({ queue: list.map((t, i) => ({ ...t, uid: `u${i}` })), index: 0, current: { ...list[0], uid: "u0" }, loading: false });
+    Object.assign(headset, { asked: true, dropped: 0 });
+  };
+  cold();
+  boot.during = () => (headset.asked = false); // duraklat ya da ikinci basış
+  await recoverPlayback();
+  assert.deepEqual([eng.started.length, headset.dropped], [0, 1]);
+
+  cold();
+  boot.during = null;
+  await recoverPlayback();
+  assert.deepEqual([eng.started.length, headset.dropped, headset.asked], [1, 0, false]);
 });
