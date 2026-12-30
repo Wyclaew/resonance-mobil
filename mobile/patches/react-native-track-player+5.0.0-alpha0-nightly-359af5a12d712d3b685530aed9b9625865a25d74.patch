@@ -1,3 +1,324 @@
+diff --git a/node_modules/react-native-track-player/android/src/main/AndroidManifest.xml b/node_modules/react-native-track-player/android/src/main/AndroidManifest.xml
+index 346e4dc..141510e 100644
+--- a/node_modules/react-native-track-player/android/src/main/AndroidManifest.xml
++++ b/node_modules/react-native-track-player/android/src/main/AndroidManifest.xml
+@@ -22,6 +22,15 @@
+             </intent-filter>
+         </service>
+ 
++        <!-- Resonance: servis kapalıyken basılan kulaklık "oynat" tuşu buradan gelir. -->
++        <receiver
++            android:name="androidx.media3.session.MediaButtonReceiver"
++            android:exported="true">
++            <intent-filter>
++                <action android:name="android.intent.action.MEDIA_BUTTON" />
++            </intent-filter>
++        </receiver>
++
+     </application>
+ 
+ </manifest>
+diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/boost/BoostLimiter.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/boost/BoostLimiter.kt
+new file mode 100644
+index 0000000..2ea70bb
+--- /dev/null
++++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/boost/BoostLimiter.kt
+@@ -0,0 +1,103 @@
++package com.doublesymmetry.kotlinaudio.boost
++
++import kotlin.math.abs
++import kotlin.math.exp
++
++/**
++ * Resonance ses yükseltici: kazanç + ileriye bakan tepe sınırlayıcı (16 bit PCM).
++ *
++ * Kırpma YOK: her karenin sığması gereken çarpan [lookahead] kare önceden bilinir. Kayan
++ * en küçük değer + aynı uzunlukta ortalama, tepe geldiğinde çarpanın çoktan inmiş olmasını
++ * garanti eder. Kanallar aynı çarpanı alır (stereo görüntü kaymaz).
++ * Android'e bağlı değildir → `mobile/test/native` altında JVM'de denenir.
++ */
++class BoostLimiter(sampleRate: Int, private val channels: Int) {
++    private val lookahead = (sampleRate * LOOKAHEAD_MS / 1000).coerceAtLeast(2)
++    private val release = 1f - exp(-1f / (sampleRate * RELEASE_MS / 1000f))
++    private val rampStep = 1f / (sampleRate * RAMP_MS / 1000f)
++
++    private val delay = FloatArray(lookahead * channels)
++    private val envelopes = FloatArray(lookahead)
++    private val minValue = FloatArray(lookahead + 1)
++    private val minIndex = LongArray(lookahead + 1)
++    private var minHead = 0
++    private var minSize = 0
++
++    private var envelope = 1f
++    private var envelopeSum = 0.0
++    private var frame = 0L
++    private var gain = 1f
++
++    init { reset() }
++
++    /** Akıştaki ilk kare tam bu kazançla başlasın (parça sınırı, sarma). */
++    fun jumpTo(target: Float) { gain = target }
++
++    fun reset() {
++        delay.fill(0f)
++        envelopes.fill(1f)
++        envelopeSum = lookahead.toDouble()
++        envelope = 1f
++        frame = 0
++        minHead = 0
++        minSize = 0
++    }
++
++    /** Çıkışa henüz verilmemiş kare sayısı. */
++    val pending: Int get() = minOf(frame, (lookahead - 1).toLong()).toInt()
++
++    /** [count] kareyi işler; dönen değer [output]'a yazılan kare sayısı (baştaki gecikme atlanır). */
++    fun process(input: ShortArray, output: ShortArray, count: Int, target: Float): Int {
++        var written = 0
++        for (i in 0 until count) {
++            if (gain != target) {
++                gain = if (gain < target) minOf(target, gain + rampStep) else maxOf(target, gain - rampStep)
++            }
++            val slot = (frame % lookahead).toInt()
++            var peak = 0f
++            for (c in 0 until channels) {
++                val v = input[i * channels + c] / 32768f * gain
++                delay[slot * channels + c] = v
++                peak = maxOf(peak, abs(v))
++            }
++            val needed = slidingMin(if (peak > CEILING) CEILING / peak else 1f)
++            envelope = if (needed < envelope) needed else envelope + (needed - envelope) * release
++            envelopeSum += envelope - envelopes[slot]
++            envelopes[slot] = envelope
++            frame++
++            if (frame < lookahead) continue
++            val scale = (envelopeSum / lookahead).toFloat()
++            val oldest = (frame % lookahead).toInt()
++            for (c in 0 until channels) {
++                // Son kıstırma yalnız yuvarlama payı içindir.
++                val v = (delay[oldest * channels + c] * scale).coerceIn(-CEILING, CEILING)
++                output[written * channels + c] = Math.round(v * 32768f).toShort()
++            }
++            written++
++        }
++        return written
++    }
++
++    /** Son [lookahead] karedeki en küçük değer (tekdüze kuyruk; kare başına sabit iş). */
++    private fun slidingMin(value: Float): Float {
++        val cap = minValue.size
++        while (minSize > 0 && minValue[(minHead + minSize - 1) % cap] >= value) minSize--
++        val tail = (minHead + minSize) % cap
++        minValue[tail] = value
++        minIndex[tail] = frame
++        minSize++
++        if (minIndex[minHead] <= frame - lookahead) {
++            minHead = (minHead + 1) % cap
++            minSize--
++        }
++        return minValue[minHead]
++    }
++
++    companion object {
++        /** −1 dBFS: çözücü ve kulaklık çevriminin örnek arası taşmasına pay. */
++        const val CEILING = 0.891f
++        private const val LOOKAHEAD_MS = 5
++        private const val RELEASE_MS = 120f
++        private const val RAMP_MS = 40f
++    }
++}
+diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/boost/BoostProcessor.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/boost/BoostProcessor.kt
+new file mode 100644
+index 0000000..04aeea2
+--- /dev/null
++++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/boost/BoostProcessor.kt
+@@ -0,0 +1,186 @@
++@file:androidx.annotation.OptIn(UnstableApi::class)
++package com.doublesymmetry.kotlinaudio.boost
++
++import android.content.Context
++import android.os.Handler
++import androidx.media3.common.C
++import androidx.media3.common.Format
++import androidx.media3.common.Timeline
++import androidx.media3.common.audio.AudioProcessor
++import androidx.media3.common.audio.BaseAudioProcessor
++import androidx.media3.common.util.UnstableApi
++import androidx.media3.exoplayer.DefaultRenderersFactory
++import androidx.media3.exoplayer.Renderer
++import androidx.media3.exoplayer.audio.AudioRendererEventListener
++import androidx.media3.exoplayer.audio.AudioSink
++import androidx.media3.exoplayer.audio.DefaultAudioSink
++import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
++import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
++import androidx.media3.exoplayer.source.MediaSource
++import com.doublesymmetry.kotlinaudio.models.AudioItem
++import java.nio.ByteBuffer
++import timber.log.Timber
++
++/**
++ * Yükseltme kapalıyken etkin DEĞİLDİR: media3 zincire hiç almaz, ses bugünkü yoldan gider.
++ * Açıkken eşitleme kazancını da kendisi uygular ki yükseltme önce eşitlemenin kıstığı payı
++ * kullansın; sınırlayıcı ancak gerçekten tavan aşılınca devreye girer.
++ */
++class BoostProcessor : BaseAudioProcessor() {
++    /** Doğrusal yükseltme; 1 = kapalı. Ana iş parçacığı yazar, ses iş parçacığı okur. */
++    @Volatile var boost = 1f
++
++    @Volatile private var itemGain = 1f
++    @Volatile private var jump = false
++    private var active = false
++    private var limiter: BoostLimiter? = null
++    private var input = ShortArray(0)
++    private var output = ShortArray(0)
++
++    /** Yeni parçanın ilk örneğinden itibaren geçerli kazanç. */
++    fun startItem(gain: Float) {
++        itemGain = gain
++        jump = true
++    }
++
++    /** Çalan parçada değişiklik (yumuşak geçer). */
++    fun updateItemGain(gain: Float) { itemGain = gain }
++
++    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat =
++        if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT) inputAudioFormat
++        else AudioProcessor.AudioFormat.NOT_SET
++
++    override fun isActive(): Boolean = active && super.isActive()
++
++    override fun onFlush() {
++        active = boost > 1f
++        val format = inputAudioFormat
++        limiter = if (active && format.encoding == C.ENCODING_PCM_16BIT) {
++            BoostLimiter(format.sampleRate, format.channelCount).apply { jumpTo(boost * itemGain) }
++        } else null
++        jump = false
++    }
++
++    override fun onReset() {
++        active = false
++        limiter = null
++    }
++
++    override fun queueInput(inputBuffer: ByteBuffer) {
++        val limiter = limiter ?: return
++        val samples = inputBuffer.remaining() / 2
++        if (samples == 0) return
++        if (input.size < samples) input = ShortArray(samples)
++        inputBuffer.asShortBuffer().get(input, 0, samples)
++        inputBuffer.position(inputBuffer.limit())
++        val target = boost * itemGain
++        if (jump) {
++            jump = false
++            limiter.jumpTo(target)
++        }
++        write(limiter, samples / inputAudioFormat.channelCount, target)
++    }
++
++    override fun onQueueEndOfStream() {
++        val limiter = limiter ?: return
++        val rest = limiter.pending
++        if (rest == 0) return
++        val samples = rest * inputAudioFormat.channelCount
++        if (input.size < samples) input = ShortArray(samples)
++        input.fill(0, 0, samples)
++        write(limiter, rest, boost * itemGain)
++    }
++
++    private fun write(limiter: BoostLimiter, frames: Int, target: Float) {
++        val channels = inputAudioFormat.channelCount
++        if (output.size < frames * channels) output = ShortArray(frames * channels)
++        val written = limiter.process(input, output, frames, target) * channels
++        val buffer = replaceOutputBuffer(written * 2)
++        buffer.asShortBuffer().put(output, 0, written)
++        buffer.position(0)
++        buffer.limit(written * 2)
++    }
++}
++
++/**
++ * Parça sınırını SES iş parçacığında bilir. Ana iş parçacığındaki geçiş olayı, ses kartı
++ * tamponu kadar (~0,5 sn) geç/erken kalırdı ve yeni şarkı eski kazançla başlardı.
++ */
++private class BoostAudioRenderer(
++    context: Context,
++    selector: MediaCodecSelector,
++    fallback: Boolean,
++    handler: Handler,
++    listener: AudioRendererEventListener,
++    sink: AudioSink,
++    private val processor: BoostProcessor,
++) : MediaCodecAudioRenderer(context, selector, fallback, handler, listener, sink) {
++    private val gains = HashMap<Long, Float>()
++
++    override fun onStreamChanged(
++        formats: Array<out Format>,
++        startPositionUs: Long,
++        offsetUs: Long,
++        mediaPeriodId: MediaSource.MediaPeriodId,
++    ) {
++        gainOf(mediaPeriodId)?.let { gains[offsetUs] = it }
++        super.onStreamChanged(formats, startPositionUs, offsetUs, mediaPeriodId)
++    }
++
++    override fun onOutputStreamOffsetUsChanged(outputStreamOffsetUs: Long) {
++        super.onOutputStreamOffsetUsChanged(outputStreamOffsetUs)
++        gains.remove(outputStreamOffsetUs)?.let {
++            Timber.d("boost: item gain $it")
++            processor.startItem(it)
++        }
++    }
++
++    override fun onDisabled() {
++        gains.clear()
++        super.onDisabled()
++    }
++
++    private fun gainOf(id: MediaSource.MediaPeriodId): Float? {
++        val timeline = timeline
++        if (timeline.getIndexOfPeriod(id.periodUid) == C.INDEX_UNSET) return null
++        val window = timeline.getPeriodByUid(id.periodUid, Timeline.Period()).windowIndex
++        val item = timeline.getWindow(window, Timeline.Window()).mediaItem
++        return (item.localConfiguration?.tag as? AudioItem)?.gain
++    }
++}
++
++class BoostRenderersFactory(
++    context: Context,
++    private val processor: BoostProcessor,
++) : DefaultRenderersFactory(context) {
++    override fun buildAudioSink(
++        context: Context,
++        enableFloatOutput: Boolean,
++        enableAudioOutputPlaybackParams: Boolean,
++    ): AudioSink = DefaultAudioSink.Builder(context)
++        .setEnableFloatOutput(enableFloatOutput)
++        .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
++        .setAudioProcessors(arrayOf(processor))
++        .build()
++
++    override fun buildAudioRenderers(
++        context: Context,
++        extensionRendererMode: Int,
++        mediaCodecSelector: MediaCodecSelector,
++        enableDecoderFallback: Boolean,
++        audioSink: AudioSink,
++        eventHandler: Handler,
++        eventListener: AudioRendererEventListener,
++        out: ArrayList<Renderer>,
++    ) {
++        super.buildAudioRenderers(
++            context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback,
++            audioSink, eventHandler, eventListener, out,
++        )
++        val i = out.indexOfFirst { it is MediaCodecAudioRenderer }
++        val renderer = BoostAudioRenderer(
++            context, mediaCodecSelector, enableDecoderFallback, eventHandler, eventListener, audioSink, processor,
++        )
++        if (i >= 0) out[i] = renderer else out.add(renderer)
++    }
++}
 diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/models/AudioItem.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/models/AudioItem.kt
 index 5a1b2bf..17fd64d 100644
 --- a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/models/AudioItem.kt
@@ -51,17 +372,41 @@ index 9b48e32..8e75fa6 100644
  }
 \ No newline at end of file
 diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/players/BaseAudioPlayer.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/players/BaseAudioPlayer.kt
-index a0f995c..fde45e8 100644
+index a0f995c..68efad9 100644
 --- a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/players/BaseAudioPlayer.kt
 +++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/players/BaseAudioPlayer.kt
-@@ -118,13 +118,44 @@ abstract class BaseAudioPlayer internal constructor(
+@@ -20,6 +20,8 @@ import androidx.media3.common.TrackSelectionParameters
+ import androidx.media3.common.util.UnstableApi
+ import androidx.media3.datasource.cache.SimpleCache
+ import androidx.media3.exoplayer.DefaultRenderersFactory
++import com.doublesymmetry.kotlinaudio.boost.BoostProcessor
++import com.doublesymmetry.kotlinaudio.boost.BoostRenderersFactory
+ import androidx.media3.exoplayer.ExoPlayer
+ import androidx.media3.session.legacy.RatingCompat
+ import com.doublesymmetry.kotlinaudio.event.PlayerEventHolder
+@@ -40,6 +42,9 @@ import timber.log.Timber
+ import java.util.Locale
+ import java.util.concurrent.TimeUnit
+ 
++/** +6 dB. Üstü sınırlayıcıyı sürekli çalıştırıp sesi ezerdi. */
++private const val MAX_BOOST = 2f
++
+ abstract class BaseAudioPlayer internal constructor(
+     private val context: Context,
+     val options: PlayerOptions = PlayerOptions()
+@@ -115,16 +120,77 @@ abstract class BaseAudioPlayer internal constructor(
+             else exoPlayer.bufferedPosition
+         }
+ 
++    private val boostProcessor = BoostProcessor()
++
      private var volumeMultiplier = 1f
          private set(value) {
              field = value
 -            volume = volume
 +            applyVolume()
-         }
- 
++        }
++
 +    // Resonance: çıkış seviyesi birbirini EZMEYEN çarpanlardan kurulur. Tek `volume` varken
 +    // eşitleme, duraklat/devam geçişi ve uyku kısması aynı değeri yazıp birbirini bozuyordu.
 +    private var userVolume = 1f
@@ -78,8 +423,8 @@ index a0f995c..fde45e8 100644
 +        set(value) {
 +            field = value
 +            applyVolume()
-+        }
-+
+         }
+ 
 +    /** Uyku zamanlayıcısının son saniyelerdeki kısması (0..1). */
 +    var sleepLevel = 1f
 +        set(value) {
@@ -88,8 +433,36 @@ index a0f995c..fde45e8 100644
 +        }
 +
 +    private fun applyVolume() {
++        // Yükseltme açıkken eşitleme kazancını ses zincirindeki işlemci uygular.
++        val equalizer = if (boost > 1f) 1f else itemGain
 +        exoPlayer.volume =
-+            (userVolume * volumeMultiplier * itemGain * fadeLevel * sleepLevel).coerceIn(0f, 1f)
++            (userVolume * volumeMultiplier * equalizer * fadeLevel * sleepLevel).coerceIn(0f, 1f)
++    }
++
++    /** Kullanıcının ses yükselticisi (1 = kapalı, en çok +6 dB). */
++    var boost = 1f
++        set(value) {
++            val next = value.coerceIn(1f, MAX_BOOST)
++            if (next == field) return
++            val toggled = (next > 1f) != (field > 1f)
++            val opening = next > field
++            field = next
++            boostProcessor.boost = next
++            if (!toggled) return
++            boostProcessor.updateItemGain(itemGain)
++            // İşlemci zincire ancak ses tamponu boşalınca girip çıkar: aynı saniyeye sarılır.
++            // Sıra, geçiş anında kısılmamış ses duyulmasın diye.
++            if (!opening) applyVolume()
++            if (exoPlayer.currentMediaItem != null && exoPlayer.isCurrentMediaItemSeekable) {
++                exoPlayer.seekTo(exoPlayer.currentPosition)
++            }
++            if (opening) applyVolume()
++        }
++
++    /** Çalan parçanın kazancını değiştirir (kullanıcı eşitlemeyi açıp kapattı). */
++    fun changeItemGain(gain: Float) {
++        itemGain = gain
++        boostProcessor.updateItemGain(gain)
 +    }
 +
      var volume: Float
@@ -102,13 +475,22 @@ index a0f995c..fde45e8 100644
          }
  
      var playbackSpeed: Float
-@@ -349,6 +380,9 @@ abstract class BaseAudioPlayer internal constructor(
+@@ -161,7 +227,7 @@ abstract class BaseAudioPlayer internal constructor(
+         }
+         playerEventHolder.updateAudioPlayerState(AudioPlayerState.IDLE)
+ 
+-        val renderer = DefaultRenderersFactory(context)
++        val renderer = BoostRenderersFactory(context, boostProcessor)
+         renderer.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+         exoPlayer = ExoPlayer
+             .Builder(context)
+@@ -349,6 +415,9 @@ abstract class BaseAudioPlayer internal constructor(
           * playlist becomes non-empty or empty as a consequence of a playlist change.
           */
          override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
 +            // Resonance: kazanç her şeyden ÖNCE; JS'ten yazılsaydı boşluksuz geçişte
 +            // yeni parça önce eski kazançla duyulup sonra sıçrardı.
-+            mediaItem?.let { itemGain = AudioItem.fromMediaItem(it).gain }
++            mediaItem?.let { changeItemGain(AudioItem.fromMediaItem(it).gain) }
              when (reason) {
                  Player.MEDIA_ITEM_TRANSITION_REASON_AUTO -> playerEventHolder.updateAudioItemTransition(
                      AudioItemTransitionReason.AUTO(oldPosition)
@@ -199,7 +581,7 @@ index 13a6c60..de4e441 100644
      }
  
 diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
-index b495b5a..c686063 100644
+index b495b5a..950e68f 100644
 --- a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
 +++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
 @@ -9,6 +9,7 @@ import android.os.Binder
@@ -234,17 +616,29 @@ index b495b5a..c686063 100644
      }
  
      enum class AppKilledPlaybackBehavior(val string: String) {
-@@ -165,6 +176,9 @@ class MusicService : HeadlessJsMediaService() {
+@@ -165,6 +176,11 @@ class MusicService : HeadlessJsMediaService() {
  
      override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
          onStartCommandIntentValid = intent != null
 +        // Resonance: süreç ölünce sistem servisi boş niyetle yeniden başlatır. JS'in açılıp
 +        // çalmayı sürdürebilmesi için ekran kapalıyken işlemci bu kadar uyanık kalsın.
 +        if (intent == null) ResonanceControl.holdCpu(this, RESTART_HOLD_MS)
++        val mediaPlay = isPlayKey(intent)
++        if (mediaPlay) startFromMediaButton()
          Timber.d("onStartCommand: ${intent?.action}, ${intent?.`package`}")
          if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
              // HACK: this is not supposed to be here. I definitely screwed up. but Why?
-@@ -206,7 +220,8 @@ class MusicService : HeadlessJsMediaService() {
+@@ -174,6 +190,9 @@ class MusicService : HeadlessJsMediaService() {
+         if (!commandStarted) {
+             commandStarted = true
+             super.onStartCommand(intent, flags, startId)
++        } else if (mediaPlay && ::player.isInitialized && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
++            // `super` yalnız ilk komutta çağrılıyor; sonraki tuşlar kaybolmasın.
++            emit(MusicEvents.BUTTON_PLAY)
+         }
+         return START_STICKY
+     }
+@@ -206,9 +225,11 @@ class MusicService : HeadlessJsMediaService() {
              handleAudioFocus = playerOptions?.getBoolean(AUTO_HANDLE_INTERRUPTIONS) ?: true,
              interceptPlayerActionsTriggeredExternally = true,
              skipSilence = playerOptions?.getBoolean(SKIP_SILENCE) ?: false,
@@ -253,8 +647,11 @@ index b495b5a..c686063 100644
 +            wakeMode = playerOptions?.getDouble(WAKE_MODE, 0.0)?.toInt() ?: 0
          )
          player = QueuedAudioPlayer(this@MusicService, options)
++        player.boost = ResonanceControl.boost
          fakePlayer.release()
-@@ -307,10 +322,7 @@ class MusicService : HeadlessJsMediaService() {
+         mediaSession.player = player.forwardingPlayer
+         observeEvents()
+@@ -307,10 +328,7 @@ class MusicService : HeadlessJsMediaService() {
  
          if (mediaSession.mediaNotificationControllerInfo != null) {
              // https://github.com/androidx/media/blob/c35a9d62baec57118ea898e271ac66819399649b/demos/session_service/src/main/java/androidx/media3/demo/session/DemoMediaLibrarySessionCallback.kt#L107
@@ -266,7 +663,7 @@ index b495b5a..c686063 100644
              mediaSession.setAvailableCommands(
                  mediaSession.mediaNotificationControllerInfo!!,
                  sessionCommandsBuilder.build(),
-@@ -362,7 +374,9 @@ class MusicService : HeadlessJsMediaService() {
+@@ -362,7 +380,9 @@ class MusicService : HeadlessJsMediaService() {
  
      @MainThread
      fun load(track: Track) {
@@ -276,7 +673,7 @@ index b495b5a..c686063 100644
      }
  
      @MainThread
-@@ -385,19 +399,172 @@ class MusicService : HeadlessJsMediaService() {
+@@ -385,19 +405,215 @@ class MusicService : HeadlessJsMediaService() {
          player.clear()
      }
  
@@ -390,6 +787,44 @@ index b495b5a..c686063 100644
 +        }
 +    }
 +
++    private fun isPlayKey(intent: Intent?): Boolean {
++        if (intent?.action != Intent.ACTION_MEDIA_BUTTON) return false
++        @Suppress("DEPRECATION")
++        val key = intent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT) ?: return false
++        return key.action == KeyEvent.ACTION_DOWN && key.repeatCount == 0 && key.keyCode in PLAY_KEYS
++    }
++
++    /**
++     * Kulaklıktan "oynat" servisi uyandırdı. Sistem 5 sn içinde ön plan bildirimi ister; JS ve
++     * kuyruk açılana kadar geçici bildirim durur, media3 aynı kimlikle üstüne yazar.
++     */
++    @MainThread
++    private fun startFromMediaButton() {
++        if (::player.isInitialized && player.isPlaying) return
++        val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
++        val label = applicationInfo.loadLabel(packageManager)
++        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
++            manager.createNotificationChannel(
++                NotificationChannel(START_CHANNEL_ID, label, NotificationManager.IMPORTANCE_LOW)
++            )
++            Notification.Builder(this, START_CHANNEL_ID)
++        } else {
++            @Suppress("DEPRECATION")
++            Notification.Builder(this)
++        }
++        startForeground(
++            DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID,
++            builder.setSmallIcon(android.R.drawable.ic_media_play).setContentTitle(label).build(),
++        )
++        if (::player.isInitialized) return
++        ResonanceControl.requestPlay()
++        ResonanceControl.holdCpu(this, RESTART_HOLD_MS)
++        scope.launch {
++            delay(START_TIMEOUT_MS)
++            stopIfIdle()
++        }
++    }
++
 +    /** Yeniden başlatılan servisin sürdüreceği bir şey yoksa boş bildirimiyle birlikte kapanır. */
 +    @MainThread
 +    fun stopIfIdle() {
@@ -405,7 +840,12 @@ index b495b5a..c686063 100644
 +    fun setCurrentGain(trackId: String, gain: Float) {
 +        if (!::player.isInitialized || currentTrackId() != trackId) return
 +        currentTrack?.gain = gain
-+        player.itemGain = gain.coerceIn(0f, 1f)
++        player.changeItemGain(gain.coerceIn(0f, 1f))
++    }
++
++    @MainThread
++    fun applyBoost() {
++        if (::player.isInitialized) player.boost = ResonanceControl.boost
 +    }
 +
 +    private fun currentTrackId(): String? = currentTrack?.originalItem?.getString("id")
@@ -451,7 +891,7 @@ index b495b5a..c686063 100644
      }
  
      @MainThread
-@@ -538,6 +705,14 @@ class MusicService : HeadlessJsMediaService() {
+@@ -538,6 +754,14 @@ class MusicService : HeadlessJsMediaService() {
  
          scope.launch {
              event.audioItemTransition.collect {
@@ -466,7 +906,7 @@ index b495b5a..c686063 100644
                  if (it !is AudioItemTransitionReason.REPEAT) {
                      emitPlaybackTrackChangedEvents(
                          player.previousIndex,
-@@ -792,6 +967,10 @@ class MusicService : HeadlessJsMediaService() {
+@@ -792,6 +1016,10 @@ class MusicService : HeadlessJsMediaService() {
  
      @MainThread
      override fun onDestroy() {
@@ -477,7 +917,7 @@ index b495b5a..c686063 100644
          if (::player.isInitialized) {
              Timber.d("Releasing media session and destroying player")
              mediaSession.release()
-@@ -911,7 +1090,7 @@ class MusicService : HeadlessJsMediaService() {
+@@ -911,7 +1139,7 @@ class MusicService : HeadlessJsMediaService() {
                  isAutoCompanionController
              ) {
                  MediaSession.ConnectionResult.AcceptedResultBuilder(session)
@@ -486,7 +926,7 @@ index b495b5a..c686063 100644
                      .setAvailableSessionCommands(
                          sessionCommands
                              ?: MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
-@@ -933,13 +1112,18 @@ class MusicService : HeadlessJsMediaService() {
+@@ -933,13 +1161,18 @@ class MusicService : HeadlessJsMediaService() {
          ): ListenableFuture<SessionResult> {
              player.forwardingPlayer.let {
                  when (command.customAction) {
@@ -506,13 +946,20 @@ index b495b5a..c686063 100644
          }
  
  
-@@ -996,6 +1180,16 @@ class MusicService : HeadlessJsMediaService() {
+@@ -996,6 +1229,23 @@ class MusicService : HeadlessJsMediaService() {
  
          const val TASK_KEY = "TrackPlayer"
  
 +        // Resonance
 +        const val SLEEP_FINISHED_EVENT = "resonance-sleep-finished"
 +        private const val RESTART_HOLD_MS = 60_000L
++        private const val START_TIMEOUT_MS = 45_000L
++        private const val START_CHANNEL_ID = "resonance_start"
++        private val PLAY_KEYS = setOf(
++            KeyEvent.KEYCODE_MEDIA_PLAY,
++            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
++            KeyEvent.KEYCODE_HEADSETHOOK,
++        )
 +        private const val FADE_MS = 180f
 +        private const val FADE_STEP_MS = 15L
 +        /** Bundan önceki konum "baştan başlıyor" sayılır; geçiş yapılmaz. */
@@ -525,10 +972,10 @@ index b495b5a..c686063 100644
          const val PLAY_BUFFER_KEY = "playBuffer"
 diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/ResonanceControl.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/ResonanceControl.kt
 new file mode 100644
-index 0000000..bb2b573
+index 0000000..43b4ba6
 --- /dev/null
 +++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/ResonanceControl.kt
-@@ -0,0 +1,74 @@
+@@ -0,0 +1,95 @@
 +package com.doublesymmetry.trackplayer.service
 +
 +import android.content.Context
@@ -572,6 +1019,27 @@ index 0000000..bb2b573
 +
 +    fun setCurrentGain(trackId: String, gain: Float): Boolean =
 +        withService { it.setCurrentGain(trackId, gain) }
++
++    /** Oynatıcı daha kurulmadıysa kurulurken okunur. */
++    @Volatile internal var boost = 1f
++
++    fun setBoost(value: Float) {
++        boost = value
++        withService { it.applyBoost() }
++    }
++
++    private val playRequested = java.util.concurrent.atomic.AtomicBoolean(false)
++
++    internal fun requestPlay() = playRequested.set(true)
++
++    /** Servisi kulaklığın "oynat" tuşu mu açtı? Bir kez `true` döner. */
++    fun takePlayRequest(): Boolean = playRequested.getAndSet(false)
++
++    /** Oynatıcı kuruldu ama çalınacak kuyruk yok: geçici bildirim kalkar. */
++    fun dropStartNotification(): Boolean = withService {
++        it.stopForeground(android.app.Service.STOP_FOREGROUND_REMOVE)
++        holdCpu(it, 0)
++    }
 +
 +    fun stopIfIdle(): Boolean = withService { it.stopIfIdle() }
 +

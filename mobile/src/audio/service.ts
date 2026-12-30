@@ -47,8 +47,13 @@ async function playOnly(): Promise<void> {
   await player().toggle();
 }
 
+/** Aynı süreçte servis ikinci kez doğabilir; ikinci dinleyici "sonraki"yi iki kez bastırırdı. */
+let listening = false;
+
 export async function PlaybackService() {
   void recoverPlayback().catch((e) => console.error("[audio] kesilen çalma sürdürülemedi:", e));
+  if (listening) return;
+  listening = true;
   TrackPlayer.addEventListener(Event.RemotePlay, () => safely("play", playOnly));
   // Kulaklık düğmesi / PLAY_PAUSE tuşu ayrı olaydır; dinleyicisi yoktu, basış kayboluyordu.
   TrackPlayer.addEventListener(Event.RemotePlayPause, () => safely("play-pause", () => player().toggle()));

@@ -10,3 +10,6 @@ export const setSleepTimer = () => true, setVoteState = () => true, setCurrentGa
 export const stopIdleService = () => true;
 export const holds = [];
 export const holdCpu = (ms) => void holds.push(ms);
+export const boosts = [];
+export const setBoost = (gain) => void boosts.push(gain);
+export const takePlayRequest = () => false, dropStartNotification = () => true;

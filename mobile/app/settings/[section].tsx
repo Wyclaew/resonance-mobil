@@ -19,7 +19,7 @@ import { ago, bytes, date } from "../../src/lib/fmt";
 import { hapticSuccess } from "../../src/lib/haptics";
 import type { Lang } from "../../src/lib/i18n";
 import { useLang, useT, type Key } from "../../src/lib/i18n.mobile";
-import { setAmbientSeconds, setDataSaver, setPlaylistRadio, setWifiOnly, useMobileSettings } from "../../src/lib/mobileSettings";
+import { BOOST_STEPS, setAmbientSeconds, setDataSaver, setPlaylistRadio, setVolumeBoost, setWifiOnly, useMobileSettings } from "../../src/lib/mobileSettings";
 import { useDownloadStore } from "../../src/store/useDownloadStore";
 import { usePlayerStore } from "../../src/store/usePlayerStore";
 import { usePlaylistStore } from "../../src/store/usePlaylistStore";
@@ -134,6 +134,12 @@ function Playback() {
       <Section title={t("m.settings.playback")} className="mt-2">
         <BackgroundPlayRow />
         <Row title={t("settings.normalize")} right={<Toggle value={s.normalizeVolume} onChange={(v) => void s.update("normalizeVolume", v)} />} />
+        <Choice
+          title={t("volume.boost")}
+          value={mobile.volumeBoostDb}
+          onChange={(v) => void setVolumeBoost(v)}
+          options={BOOST_STEPS.map((db) => ({ value: db, label: db ? `+${db} dB` : t("settings.off") }))}
+        />
         <Row title={t("settings.prefetch")} right={<Toggle value={s.prefetchEnabled} onChange={(v) => void s.update("prefetchEnabled", v)} />} />
         <Choice
           title={t("settings.queueEnd")}

@@ -17,6 +17,7 @@ const uiOpen = () => AppState.currentState === "active";
  * ⛔ BUG'DI (ölçüldü): müzik bir daha gelmiyor, boş bir bildirim kalıyordu.
  */
 export async function recoverPlayback(): Promise<void> {
+  if (Extractor.takePlayRequest()) return playFromHeadset();
   // Olağan açılış: çalma başlayınca servis zaten bu yoldan geçer.
   if (wantsPlayback() || uiOpen()) return;
   await bootData();
@@ -33,5 +34,19 @@ export async function recoverPlayback(): Promise<void> {
   const { current, toggle } = usePlayerStore.getState();
   if (!current || wantsPlayback()) return;
   console.log(`[audio] süreç çalarken kapanmış (${Math.round(age / 1000)} sn önce) — sürdürülüyor: ${current.title}`);
+  await toggle();
+}
+
+/** Uygulama kapalıyken kulaklıktan "oynat": kullanıcı istedi, işaretin yaşına bakılmaz. */
+async function playFromHeadset(): Promise<void> {
+  await bootPlayer();
+  await useDownloadStore.getState().refresh();
+  const { current, toggle } = usePlayerStore.getState();
+  if (wantsPlayback()) return;
+  if (!current) {
+    Extractor.dropStartNotification();
+    return;
+  }
+  console.log(`[audio] kulaklıktan sürdürülüyor: ${current.title}`);
   await toggle();
 }

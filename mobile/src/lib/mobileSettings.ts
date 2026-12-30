@@ -6,6 +6,8 @@
 import * as Network from "expo-network";
 import { create } from "zustand";
 
+import * as Extractor from "../../modules/resonance-extractor";
+
 import { loadSettings, setSetting } from "./settings";
 import { useConnection } from "../store/useConnection";
 
@@ -13,6 +15,17 @@ const KEY_WIFI_ONLY = "mobile.wifiOnly";
 const KEY_DATA_SAVER = "mobile.dataSaver";
 const KEY_AMBIENT = "mobile.ambientSeconds";
 const KEY_PLAYLIST_RADIO = "mobile.playlistRadio";
+const KEY_BOOST = "mobile.volumeBoostDb";
+
+/** Ses yükseltici kademeleri (dB); 0 = kapalı. */
+export const BOOST_STEPS = [0, 3, 6] as const;
+export type BoostDb = (typeof BOOST_STEPS)[number];
+
+/** Bozuk ya da bilinmeyen kayıt KAPALI sayılır: beklenmedik yüksek ses olmasın. */
+export const parseBoost = (raw: string | undefined): BoostDb => BOOST_STEPS.find((db) => String(db) === raw) ?? 0;
+
+/** 0 dB tam olarak 1 olmalı: yerel taraf 1'i "kapalı" sayar. */
+export const boostGain = (db: BoostDb): number => 10 ** (db / 20);
 
 export interface MobileSettings {
   /** İndirme yalnız Wi-Fi'dayken yapılsın mı? Varsayılan AÇIK (veri kotası). */
@@ -32,9 +45,11 @@ export interface MobileSettings {
    * Türkçe olsa da o listeyi dinlerken metal önersin". Kapalıysa genel zevk.
    */
   playlistRadio: boolean;
+  /** Telefonun hoparlörüne/kulaklığına göre seçilir; masaüstünün ayarından ayrı. */
+  volumeBoostDb: BoostDb;
 }
 
-const DEFAULTS: MobileSettings = { wifiOnly: true, dataSaver: false, ambientSeconds: 0, playlistRadio: true };
+const DEFAULTS: MobileSettings = { wifiOnly: true, dataSaver: false, ambientSeconds: 0, playlistRadio: true, volumeBoostDb: 0 };
 
 export const useMobileSettings = create<MobileSettings>(() => ({ ...DEFAULTS }));
 
@@ -49,8 +64,10 @@ export async function loadMobileSettings(): Promise<MobileSettings> {
     dataSaver: raw[KEY_DATA_SAVER] === "1",
     ambientSeconds: Number(raw[KEY_AMBIENT] ?? 0) || 0,
     playlistRadio: raw[KEY_PLAYLIST_RADIO] !== "0",
+    volumeBoostDb: parseBoost(raw[KEY_BOOST]),
   };
   useMobileSettings.setState(next);
+  Extractor.setBoost(boostGain(next.volumeBoostDb));
   // ⚠️ BEKLENMEZ: `getNetworkStateAsync` emülatörde 45 sn sürebildi (ölçüldü) ve
   // bu fonksiyon açılış zincirinde — beklenirse zayıf ağda uygulama açılmıyordu.
   const note = (net: Network.NetworkState) => {
@@ -88,4 +105,10 @@ export async function setDataSaver(value: boolean): Promise<void> {
 export async function setPlaylistRadio(value: boolean): Promise<void> {
   useMobileSettings.setState({ playlistRadio: value });
   await setSetting(KEY_PLAYLIST_RADIO, value ? "1" : "0");
+}
+
+export async function setVolumeBoost(value: BoostDb): Promise<void> {
+  useMobileSettings.setState({ volumeBoostDb: value });
+  Extractor.setBoost(boostGain(value));
+  await setSetting(KEY_BOOST, String(value));
 }

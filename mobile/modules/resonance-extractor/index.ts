@@ -38,6 +38,9 @@ interface Native {
   setSleepTimer(durationMs: number, fadeMs: number): boolean;
   setVoteState(trackId: string, direction: number | null, note: string | null, noteMs: number): boolean;
   setCurrentGain(trackId: string, gain: number): boolean;
+  setBoost(gain: number): void;
+  takePlayRequest(): boolean;
+  dropStartNotification(): boolean;
   startHeadlessTask(taskKey: string): boolean;
   holdCpu(ms: number): void;
   stopIdleService(): boolean;
@@ -125,10 +128,19 @@ export const setVoteState = (trackId: string, direction: 1 | -1 | 0 | null, note
 /** Çalan parçanın eşitleme kazancı — yalnız kullanıcı ayarı değiştirince. */
 export const setCurrentGain = (trackId: string, gain: number): boolean => native.setCurrentGain(trackId, gain);
 
+/** Ses yükseltici, doğrusal (1 = kapalı, en çok 2 = +6 dB). Servis kurulmadan da çağrılabilir. */
+export const setBoost = (gain: number): void => native.setBoost(gain);
+
 export const startHeadlessTask = (taskKey: string): boolean => native.startHeadlessTask(taskKey);
 
 /** Çalmıyorken (ağ bekleme, indirme) işlemciyi en çok `ms` uyanık tut; 0 bırakır. */
 export const holdCpu = (ms: number): void => native.holdCpu(ms);
+
+/** Çalma servisini kulaklığın "oynat" tuşu mu açtı? Bir kez `true` döner. */
+export const takePlayRequest = (): boolean => native.takePlayRequest();
+
+/** Kuyruk boş: kulaklıkla açılan servisin geçici bildirimini kaldırır. */
+export const dropStartNotification = (): boolean => native.dropStartNotification();
 
 /** Yeniden başlatılmış ama çalacak bir şeyi olmayan çalma servisini kapatır; oynatıcı kuruluysa dokunmaz. */
 export const stopIdleService = (): boolean => native.stopIdleService();

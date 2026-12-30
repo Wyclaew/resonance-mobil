@@ -200,8 +200,17 @@ class ResonanceExtractorModule : Module() {
         Function("setCurrentGain") { trackId: String, gain: Double ->
             ResonanceControl.setCurrentGain(trackId, gain.toFloat())
         }
+        Function("setBoost") { gain: Double ->
+            ResonanceControl.setBoost(gain.toFloat())
+        }
         Function("startHeadlessTask") { taskKey: String ->
             appContext.reactContext?.let { ResonanceControl.startHeadlessTask(it, taskKey) } ?: false
+        }
+        Function("takePlayRequest") {
+            ResonanceControl.takePlayRequest()
+        }
+        Function("dropStartNotification") {
+            ResonanceControl.dropStartNotification()
         }
         Function("stopIdleService") {
             ResonanceControl.stopIfIdle()
