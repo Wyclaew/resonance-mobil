@@ -105,6 +105,11 @@ test("başlıktaki bit hızı kanıt sayılmaz", () => {
   const lying = probe(64, { bitrateKbps: 160, bytes: 800_000 });
   assert.equal(measuredKbps(lying), 64);
   assert.equal(assessAudio(lying), "low");
+  // A malformed probe cannot claim more audio payload than total file bytes.
+  const impossible = probe(160, { bytes: 800_000, integrity: "ok" });
+  assert.equal(measuredKbps(impossible), null);
+  assert.equal(assessAudio(impossible), "low");
+  assert.equal(replacementAllowed(expected, lying, impossible), false);
   // Örnekler okunamasa da dosya boyutu üst sınırdır.
   assert.equal(assessAudio({ ...lying, audioBytes: null, audioMs: null }), "low");
   // Gömülü 3 MB kapak ortalamayı şişirmez; ölçüm yoksa "iyi" denmez.

@@ -41,7 +41,7 @@ function durationProven(p: AudioProbe): boolean {
  * dosya var; değişken bit hızında ise başlık yalnız ilk karenin hızını verebiliyor.
  */
 export function measuredKbps(p: AudioProbe): number | null {
-  return positive(p.audioBytes) && durationProven(p) ? (p.audioBytes * 8) / p.durationMs : null;
+  return positive(p.audioBytes) && positive(p.bytes) && p.audioBytes <= p.bytes && durationProven(p) ? (p.audioBytes * 8) / p.durationMs : null;
 }
 
 /** Ölçüm yoksa dosya boyutundan gelen ÜST SINIR (kapak ve etiketler dahil). */
